@@ -44,6 +44,15 @@ PRESETS = {
                      ref="4.2.4 note 2 (E 4/1)", hint="Trim REPRO BASS. Doing this in record avoids fringing errors."),
     "sync_level": dict(label="Sync level (play a recorded 1 kHz in SYNC)", freq=None, level=None, target=0.0,
                        ref="4.4 (E 4/30)", hint="Play a 1 kHz tone recorded at operating level, tracks in SYNC."),
+    "dolby_tone": dict(label="Dolby level: Dolby A tone off tape (NRS ALIGN)", freq=None, level=None, target="dolby",
+                       ref="4.5.5 (E 4/44)",
+                       hint="NRS ALIGN on, play the Dolby tone (850 Hz warble). Every track should read the Dolby level "
+                            "set in Settings. Adjust with PARAM up/down in MANUAL ALIGN (CAL MODE for the in-house "
+                            "standard, UNCAL MODE per channel for an incoming tape), then STORE."),
+    "dolby_noise": dict(label="Dolby level: Dolby SR noise off tape (NRS ALIGN)", freq=None, level=None, target="dolby",
+                        noise=True, ref="4.5.5 (E 4/41, 4/44)",
+                        hint="NRS ALIGN on, play the Dolby noise section. It is recorded 15 dB below Dolby level, so "
+                             "15 dB is added here (broadband RMS, approximate). Adjust as for Dolby tone."),
     "free": dict(label="Free generator", freq=1000.0, level=0.0, target=0.0, ref="", hint=""),
 }
 
@@ -92,8 +101,10 @@ class Meter:
             # simulator: pretend a reference tape is playing
             flux = p["mrl_flux"]
             lvl = ST.db_between(flux, self.cfg["operating_flux"])
+            if preset.startswith("dolby"):
+                lvl = float(self.cfg.get("dolby_level_db", 0.0)) - (15.0 if p.get("noise") else 0.0)
             self.be.mrl_tone = None if p.get("freq") else dict(
-                freq=10000.0 if preset in ("repro_azimuth", "repro_hf") else 1000.0,
+                freq=10000.0 if preset in ("repro_azimuth", "repro_hf") else (850.0 if preset.startswith("dolby") else 1000.0),
                 level=lvl - (10 if preset in ("repro_azimuth", "repro_hf") else 0))
 
     def start(self):
@@ -133,6 +144,8 @@ class Meter:
         tone = sp.tone_rms(f, rel_bw=0.02)
         lv = np.array([C.in_db_re_op(self.cfg, float(v), i) for i, v in enumerate(dsp.rms_to_dbfs(tone))])
         tot = np.array([C.in_db_re_op(self.cfg, float(v), i) for i, v in enumerate(dsp.rms_to_dbfs(total))])
+        if p.get("noise"):
+            lv = tot + 15.0
         ph = dsp.tone_phasor(x, self.fs, f)
         ref = self.ref_track if 0 <= self.ref_track < n_tr else 0
         rel = np.angle(ph / (ph[ref] + 1e-20))
@@ -146,6 +159,10 @@ class Meter:
             tv = ST.db_between(p["mrl_flux"], self.cfg["operating_flux"]) + p.get("offset", 0.0)
             dev = lv - tv
             target_txt = f"reference tape {p['mrl_flux']:.0f} nWb/m reads {tv:+.1f} dB"
+        elif tgt == "dolby":
+            tv = float(self.cfg.get("dolby_level_db", 0.0))
+            dev = lv - tv
+            target_txt = f"Dolby level {tv:+.1f} dB re operating level ({self.cfg.get('nr_system', '')})"
         elif tgt == "rel_ref":
             base = np.array(self.held_ref) if self.held_ref else lv
             dev = lv - base

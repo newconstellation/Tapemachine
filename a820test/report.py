@@ -198,6 +198,9 @@ def render(result, path, json_name=None):
             ("Tape", m.get("tape", "")), ("Tracks", m["tracks"])]
     if m.get("mrl_flux"):
         meta.append(("Reference tape", f"{m['mrl_flux']:.0f} nWb/m"))
+    if m.get("nr_system") and m["nr_system"] != "none":
+        meta.append(("Noise reduction", f"{m['nr_system']}, " + ("in circuit (encode/decode check)"
+                                                                 if m.get("nr_in_circuit") else "switched out")))
     meta.append(("Interface calibrated", "yes" if m.get("interface_calibrated") else "no (absolute levels approximate)"))
     h.append("<div class='card'><div class=meta>" + "".join(f"<div><b>{e(k)}</b>{e(v)}</div>" for k, v in meta)
              + "</div><div class=pills>" + "".join(

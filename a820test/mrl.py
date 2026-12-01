@@ -231,5 +231,6 @@ def analyze(rec, cfg, mrl_flux, fs=None, ref_freq=None, series_level_db=None):
                   eq=cfg["eq"], operating_flux=op, operating_label=ST.flux_label(op),
                   line_level_dbu=cfg["line_level_dbu"], tape=cfg["tape"], tracks=n_tr, samplerate=fs,
                   mrl_flux=mrl_flux, interface_calibrated=cfg.get("interface_calibrated", False),
-                  simulated=bool(cfg.get("simulate"))),
+                  simulated=bool(cfg.get("simulate")), nr_system=cfg.get("nr_system", "none"),
+                  nr_in_circuit=False),
         tracks=tracks, globals=glob, checks=checks, guidelines=dict(cfg["guidelines"]))

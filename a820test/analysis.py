@@ -86,7 +86,9 @@ def _slice(rec, loc, seg, fs, head=0.3, tail=0.2, track_offsets=None):
     return rec[a:b].astype(np.float64)
 
 
-def analyze(rec, cfg, schedule, mode="repro", fs=None, meta=None):
+def analyze(rec, cfg, schedule, mode="repro", fs=None, meta=None, nr_in_circuit=False):
+    """nr_in_circuit: tape was recorded and played with the NR encoding/decoding (an end-to-end
+    check of the NR chain). Normal alignment runs are made with NR switched out."""
     fs = fs or cfg["samplerate"]
     n_tr = cfg["tracks"]
     rec = np.asarray(rec)
@@ -334,9 +336,15 @@ def analyze(rec, cfg, schedule, mode="repro", fs=None, meta=None):
                 if mode in ("loopback", "input"):
                     continue
                 lim = spec[snr_mode][speed]
+                label = spec["label"]
+                if nr_in_circuit:
+                    gain = ST.NR_SNR_GAIN_DB.get(cfg.get("nr_system"), {}).get(key)
+                    if gain:
+                        lim = lim + gain
+                        label += f", plus {gain:g} dB typical {cfg['nr_system']} improvement"
                 st = "pass" if snr >= lim else ("warn" if snr >= lim - 3 else "fail")
                 check(i + 1, "S/N " + ("unweighted" if key == "unweighted" else "A-weighted"), snr,
-                      f"≥{lim} dB", st, "dB", spec["label"])
+                      f"≥{lim:g} dB", st, "dB", label)
             if hum[i] > g["hum_warn_db"]:
                 check(i + 1, "Hum", float(hum[i]), f"≤{g['hum_warn_db']} dB", "warn", "dB",
                       f"{mains[i]} Hz and harmonics")
@@ -367,7 +375,8 @@ def analyze(rec, cfg, schedule, mode="repro", fs=None, meta=None):
                   line_level_dbu=cfg["line_level_dbu"], tape=cfg["tape"], tracks=n_tr,
                   samplerate=fs, sync_bandwidth=cfg["sync_bandwidth"],
                   interface_calibrated=cfg.get("interface_calibrated", False),
-                  simulated=bool(cfg.get("simulate")), **(meta or {})),
+                  simulated=bool(cfg.get("simulate")), nr_system=cfg.get("nr_system", "none"),
+                  nr_in_circuit=bool(nr_in_circuit), **(meta or {})),
         tracks=tracks, globals=glob, checks=checks, guidelines=dict(cfg["guidelines"]))
     return result
 

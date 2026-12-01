@@ -42,6 +42,17 @@ reference tape, then record azimuth, bias, record level, record treble).
   input trims), and optionally read one output with an AC millivoltmeter while the app
   plays 1 kHz at line level. The app corrects the output figure from your reading.
 
+## Dolby SR / noise reduction
+
+If the machine has NRS modules (set **Noise reduction fitted** in Settings, default Dolby SR), every alignment test
+must be run with NR switched out (NRS OFF, or NRS ALIGN which bypasses it). The Tests page shows this reminder and
+each report says whether NR was in or out. On top of that:
+
+* **NR decoding playback check**: record the sequence with NR on and play it back with NR on. The decoded result should
+  match the input. S/N limits are raised by the manual's typical NR gain (Dolby SR: +15 dB unweighted, +20 dB A-weighted).
+* **Dolby level presets** in the live meter: Dolby A tone (850 Hz) and Dolby SR noise (recorded 15 dB below Dolby level,
+  so 15 dB is added) read against the Dolby level in Settings (A820 default: operating level, 0 VU). Manual 4.5.5.
+
 ## Install and run (macOS)
 
 1. Download or clone this repository.
