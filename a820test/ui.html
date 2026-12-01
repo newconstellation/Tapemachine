@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A820 Test</title>
+<style>
+:root{--bg:#f4f3ef;--panel:#fff;--ink:#1c1c1a;--mute:#6d6c67;--line:#e0ded7;--accent:#b5381f;
+--pass:#2f8f4e;--warn:#c98a00;--fail:#c8362b;--info:#2d6cb5;--track:#ecebe6}
+@media (prefers-color-scheme: dark){:root{--bg:#121211;--panel:#1c1c1a;--ink:#ecebe5;--mute:#9a9992;
+--line:#30302c;--accent:#e2643f;--track:#272724}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:16px;margin:0;letter-spacing:.02em}
+header h1 span{color:var(--accent)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;padding:7px 12px;border-radius:7px;color:var(--mute);font:inherit;cursor:pointer}
+nav button.on{background:var(--track);color:var(--ink);font-weight:600}
+.status{margin-left:auto;font-size:12.5px;color:var(--mute);display:flex;gap:10px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--pass);display:inline-block}
+.sim{color:var(--warn);font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:18px 16px 80px}
+section{display:none}section.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{font-size:15px;margin:0 0 6px}
+.card p,.card li{color:var(--mute);margin:4px 0}
+.card ol{padding-left:18px;margin:6px 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+label{font-size:12.5px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
+input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-width:0}
+input[type=number]{width:90px}
+button.b{font:inherit;font-weight:600;padding:7px 14px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.p{background:var(--accent);border-color:var(--accent);color:#fff}
+button.b:disabled{opacity:.45;cursor:default}
+.job{margin:0 0 14px;display:none}
+.job.on{display:block}
+.bar{height:6px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--accent);width:0}
+.err{color:var(--fail)}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mute);font-weight:600}
+a{color:var(--info)}
+/* meter */
+.mhead{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end}
+.big{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.mrows{margin-top:12px;display:grid;grid-template-columns:1fr;gap:3px}
+.mr{display:grid;grid-template-columns:34px 1fr 74px 1fr 64px;gap:8px;align-items:center;font-variant-numeric:tabular-nums;font-size:13px}
+.mr .n{font-weight:700;text-align:right}
+.mr .v{text-align:right;font-weight:600}
+.scale{position:relative;height:18px;background:var(--track);border-radius:4px;overflow:hidden}
+.scale .z{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mute);opacity:.6}
+.scale .t{position:absolute;top:0;bottom:0;background:var(--pass);opacity:.16}
+.scale .m{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;border-radius:2px;background:var(--pass)}
+.dead{opacity:.35}
+.hint{background:var(--track);border-radius:8px;padding:8px 10px;margin-top:10px;color:var(--ink)}
+.mute{color:var(--mute)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+@media (max-width:640px){.mr{grid-template-columns:28px 1fr 60px}.mr .ph,.mr .x{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>A820 <span>Test</span></h1>
+  <nav id="nav">
+    <button data-t="test" class="on">Tests</button>
+    <button data-t="meter">Live meter</button>
+    <button data-t="cal">Interface calibration</button>
+    <button data-t="settings">Settings</button>
+    <button data-t="reports">Reports</button>
+  </nav>
+  <div class="status"><span id="stLevel"></span><span id="stIf"></span><span id="stSim" class="sim"></span></div>
+</header>
+<main>
+  <div class="card job" id="job">
+    <b id="jobTitle"></b> <span id="jobMsg" class="mute"></span>
+    <div class="bar"><i id="jobBar"></i></div>
+    <div class="row" id="jobActions"></div>
+  </div>
+
+  <!-- TESTS -->
+  <section id="test" class="on">
+    <div class="grid">
+      <div class="card">
+        <h2>1 · Reference tape (MRL)</h2>
+        <p>Checks the reproduce side: level, azimuth, frequency response, speed and flutter. Do this first.</p>
+        <ol><li>Tracks in REPRO, all channels SAFE.</li><li>Press Start, then play the tape from the beginning.</li>
+          <li>Press Stop &amp; analyse after the last tone.</li></ol>
+        <div class="row">
+          <label>Tape flux (nWb/m)<select id="mrlFlux">
+            <option>185</option><option>200</option><option selected>250</option><option>320</option>
+            <option>355</option><option>370</option><option>510</option><option value="c">custom…</option></select></label>
+          <label id="mrlCustomL" style="display:none">Custom<input id="mrlCustom" type="number" value="250"></label>
+          <button class="b p" id="mrlGo">Start</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>2 · Record / reproduce test</h2>
+        <p>Sends the full sequence to all tracks and reads the repro head back live (about 85 s): level, response, sweep,
+          azimuth, crosstalk, noise, hum, distortion, flutter.</p>
+        <ol><li>ALL REPRO, ALL READY, a blank stretch of tape.</li><li>Start RECORD on the machine.</li><li>Press Run.</li></ol>
+        <div class="row"><button class="b p" data-run="repro">Run record/repro test</button></div>
+      </div>
+      <div class="card">
+        <h2>3 · Play back in REPRO or SYNC</h2>
+        <p>Rewind to the sequence you recorded in test 2 and play it back. SYNC checks the record head used as a playback head.</p>
+        <div class="row">
+          <button class="b" data-cap="playback">Start (REPRO)</button>
+          <button class="b" data-cap="sync">Start (SYNC)</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>4 · Record-to-sync crosstalk</h2>
+        <p>Odd tracks READY in record, even tracks in SYNC. The app records 1 kHz and 10 kHz on odd tracks and measures the leak into
+          the even sync outputs (manual: ≥20 dB at 1 kHz, ≥10 dB at 10 kHz). Swap odd/even routing in Settings to test the other half.</p>
+        <div class="row"><button class="b" data-run="sync-crosstalk">Run sync crosstalk test</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- METER -->
+  <section id="meter">
+    <div class="card">
+      <div class="mhead">
+        <label>Adjustment<select id="mPreset"></select></label>
+        <label class="mfree">Freq (Hz)<input id="mFreq" type="number" value="1000"></label>
+        <label class="mfree">Level (dB re op.)<input id="mLevel" type="number" value="0" step="1"></label>
+        <label class="mfree">Target (dB)<input id="mTarget" type="number" value="0" step="0.5"></label>
+        <label>Ref. track<input id="mRef" type="number" value="1" min="1" max="24"></label>
+        <label>Scale (±dB)<select id="mScale"><option>1</option><option selected>3</option><option>6</option><option>12</option></select></label>
+        <button class="b p" id="mStart">Start</button>
+        <button class="b" id="mStop" disabled>Stop</button>
+        <button class="b" id="mPeak">Reset peak</button>
+        <button class="b" id="mHold">Hold reference</button>
+      </div>
+      <div class="hint" id="mHint"></div>
+      <div class="row mute" style="gap:20px">
+        <span>Tone: <b id="mF" class="big">–</b></span>
+        <span id="mTgt"></span>
+        <span id="mSlope"></span>
+      </div>
+      <div class="mrows" id="mRows"></div>
+    </div>
+  </section>
+
+  <!-- CALIBRATION -->
+  <section id="cal">
+    <div class="grid">
+      <div class="card">
+        <h2>A · Interface and its 0 dBFS</h2>
+        <p>Set what a full-scale sine is in dBu on this interface, as configured (Metric Halo: set by the output/input trim;
+          Orion 32HD: the selected reference level).</p>
+        <div class="row">
+          <label>Interface<select id="cIf"></select></label>
+          <label>New profile name<input id="cIfNew" placeholder="e.g. ULN-8 #2"></label>
+        </div>
+        <div class="row">
+          <label>Output 0 dBFS = dBu<input id="cOut" type="number" step="0.1"></label>
+          <label>Input 0 dBFS = dBu<input id="cIn" type="number" step="0.1"></label>
+          <button class="b p" id="cSave">Save</button>
+        </div>
+        <p id="cHead"></p>
+      </div>
+      <div class="card">
+        <h2>B · Loopback (no A820)</h2>
+        <p>Patch each interface output straight to the matching input (or through the snake/patchbay you use, bypassing the
+          machine). Runs the full sequence and stores a per-channel input trim so every channel reads the same.</p>
+        <div class="row"><button class="b p" data-run="loopback">Run loopback</button>
+          <button class="b" id="cApply">Use last loopback as calibration</button></div>
+      </div>
+      <div class="card">
+        <h2>C · Absolute level with a voltmeter</h2>
+        <p>Starts a 1 kHz tone at operating level (= your line level). Measure one interface output with an AC millivoltmeter
+          and enter the reading. The output 0 dBFS figure is corrected so the tone really is line level.</p>
+        <div class="row"><button class="b" id="cTone">Play 1 kHz at line level</button>
+          <label>Reading<input id="cRead" type="number" step="0.01"></label>
+          <select id="cUnit"><option value="dbu">dBu</option><option value="v">V rms</option></select>
+          <button class="b p" id="cApplyV">Apply</button></div>
+        <p>Then repeat B so the inputs follow the corrected output.</p>
+      </div>
+      <div class="card">
+        <h2>D · A820 line amplifiers (INPUT mode)</h2>
+        <p>Machine on ALL INPUT, no tape needed. Line in to line out should be unity on every track; this separates the
+          interface and cabling from the tape path.</p>
+        <div class="row"><button class="b p" data-run="input">Run INPUT-mode test</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="settings">
+    <div class="card">
+      <h2>Machine and standard</h2>
+      <div class="settings">
+        <label>Operating level<select id="sOp"></select></label>
+        <label>Custom (e.g. +7.5 or 400)<input id="sOpC" placeholder="dB re 185 or nWb/m"></label>
+        <label>Line level (A820 function)<select id="sLine">
+          <option value="0">0 dBu (009)</option><option value="4">+4 dBu (010)</option>
+          <option value="8">+8 dBu (011)</option><option value="10">+10 dBu (012)</option><option value="6">+6 dBu (CCIR 009)</option></select></label>
+        <label>Speed<select id="sSpeed"><option value="7.5">7.5 ips</option><option value="15">15 ips</option><option value="30">30 ips</option></select></label>
+        <label>Equalisation<select id="sEq"><option>NAB</option><option>CCIR</option><option>AES</option></select></label>
+        <label>Tape<select id="sTape"></select></label>
+        <label>Sync jumper<select id="sSyncBw"><option>narrow</option><option>wide</option></select></label>
+        <label>Tracks<select id="sTracks"><option>24</option><option>16</option><option>8</option></select></label>
+      </div>
+      <h2 style="margin-top:18px">Interface routing</h2>
+      <div class="settings">
+        <label>Input device<select id="sDin"></select></label>
+        <label>Output device<select id="sDout"></select></label>
+        <label>Sample rate<select id="sFs"><option>44100</option><option selected>48000</option><option>88200</option><option>96000</option></select></label>
+        <label>Track → output channels<input id="sOutCh" placeholder="1-24"></label>
+        <label>Track → input channels<input id="sInCh" placeholder="1-24"></label>
+      </div>
+      <h2 style="margin-top:18px">Guidelines (not from the manual)</h2>
+      <div class="settings" id="sGuide"></div>
+      <div class="row"><button class="b p" id="sSave">Save settings</button><span id="sMsg" class="mute"></span></div>
+    </div>
+  </section>
+
+  <!-- REPORTS -->
+  <section id="reports">
+    <div class="card"><table id="rTable"></table></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+let S = null, meterTimer = null, lastJob = null;
+async function api(path, body){
+  const r = await fetch(path, body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({}));
+  if(j.error){ alert(j.error); throw new Error(j.error); }
+  return j;
+}
+$$('#nav button').forEach(b=>b.onclick=()=>{
+  $$('#nav button').forEach(x=>x.classList.toggle('on',x===b));
+  $$('main section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t));
+});
+const GUIDE_LABELS = {level_pass_db:'Level pass ±dB',level_warn_db:'Level fail beyond ±dB',phase_pass_us:'Track timing pass ±µs',
+  phase_warn_us:'Track timing fail beyond ±µs',azimuth_pass_us:'Azimuth pass ±µs (T1 vs T24)',azimuth_warn_us:'Azimuth fail beyond ±µs',
+  line_amp_pass_db:'Line amp pass ±dB',hum_warn_db:'Hum warning above dB'};
+function rangeStr(a){ // [1,2,3,5] -> "1-3,5"
+  const o=[];let s=a[0],p=a[0];for(let i=1;i<=a.length;i++){if(a[i]===p+1){p=a[i];continue}o.push(s===p?`${s}`:`${s}-${p}`);s=p=a[i]}return o.join(',');}
+function parseRange(t){const o=[];t.split(',').forEach(x=>{x=x.trim();if(!x)return;const m=x.split('-').map(Number);
+  if(m.length===2){const st=m[0]<=m[1]?1:-1;for(let i=m[0];st>0?i<=m[1]:i>=m[1];i+=st)o.push(i)}else o.push(m[0])});return o;}
+function fillSelect(sel, items, val){ sel.innerHTML = items.map(([v,l])=>`<option value="${v}">${l}</option>`).join(''); if(val!==undefined) sel.value = String(val); }
+
+async function refresh(){
+  S = await api('/api/state');
+  const c = S.config;
+  $('#stLevel').textContent = `${c.operating_level} · ${c.line_level_dbu>=0?'+':''}${c.line_level_dbu} dBu · ${c.speed_ips} ips ${c.eq}`;
+  $('#stIf').textContent = `${c.interface_name}${c.interface_calibrated?' (calibrated)':' (not calibrated)'}`;
+  $('#stSim').textContent = c.simulate ? 'SIMULATOR' : '';
+  showJob(S.job);
+  if(!refresh.done){ initForms(); refresh.done = true; }
+  renderReports();
+}
+function showJob(j){
+  const el = $('#job');
+  el.classList.toggle('on', j.state!=='idle');
+  const titles={running:'Running',capturing:'Recording',analyzing:'Analysing',done:'Finished',error:'Error'};
+  $('#jobTitle').textContent = (titles[j.state]||'') + (j.kind?` · ${j.kind}`:'');
+  let msg = j.message||'';
+  if(j.state==='capturing') msg += ` (${S.capture_seconds.toFixed(0)} s)`;
+  $('#jobMsg').textContent = msg; $('#jobMsg').className = j.state==='error'?'err':'mute';
+  $('#jobBar').style.width = ((j.state==='capturing'?0.5:j.progress)*100)+'%';
+  const a = $('#jobActions'); a.innerHTML='';
+  if(j.state==='capturing'){ const b=document.createElement('button'); b.className='b p'; b.textContent='Stop & analyse';
+    b.onclick=()=>api('/api/capture/stop',{}).then(refresh); a.append(b); }
+  if(j.state==='done' && j.report){ const l=document.createElement('a'); l.href='/reports/'+j.report; l.target='_blank';
+    l.textContent='Open report'; l.className='b p'; l.style.textDecoration='none'; l.style.padding='7px 14px'; l.style.borderRadius='7px'; l.style.color='#fff'; l.style.background='var(--accent)'; a.append(l);
+    if(lastJob && lastJob.state!=='done') window.open('/reports/'+j.report,'_blank'); }
+  if(j.state==='done'||j.state==='error'){ const b=document.createElement('button'); b.className='b'; b.textContent='Dismiss';
+    b.onclick=()=>api('/api/job/clear',{}).then(refresh); a.append(b); }
+  const busy = ['running','capturing','analyzing'].includes(j.state);
+  $$('[data-run],[data-cap],#mrlGo').forEach(b=>b.disabled=busy);
+  lastJob = j;
+}
+function initForms(){
+  const c = S.config;
+  fillSelect($('#sOp'), Object.entries(S.presets), S.presets[c.operating_level]?c.operating_level:'+3');
+  if(!S.presets[c.operating_level]) $('#sOpC').value = c.operating_level;
+  $('#sLine').value = String(c.line_level_dbu); $('#sSpeed').value = String(c.speed_ips); $('#sEq').value = c.eq;
+  fillSelect($('#sTape'), S.tapes.map(t=>[t,t]), c.tape); $('#sSyncBw').value = c.sync_bandwidth; $('#sTracks').value = String(c.tracks);
+  const ins = [['','System default'], ...S.devices.filter(d=>d.inputs>0).map(d=>[d.index,`${d.name} (${d.inputs} in)`])];
+  const outs = [['','System default'], ...S.devices.filter(d=>d.outputs>0).map(d=>[d.index,`${d.name} (${d.outputs} out)`])];
+  fillSelect($('#sDin'), ins, c.device_in ?? ''); fillSelect($('#sDout'), outs, c.device_out ?? '');
+  $('#sFs').value = String(c.samplerate); $('#sOutCh').value = rangeStr(c.out_channels); $('#sInCh').value = rangeStr(c.in_channels);
+  $('#sGuide').innerHTML = Object.entries(c.guidelines).map(([k,v])=>`<label>${GUIDE_LABELS[k]||k}<input data-g="${k}" type="number" step="0.1" value="${v}"></label>`).join('');
+  fillSelect($('#cIf'), Object.keys(c.interface_profiles).map(n=>[n,n]), c.interface_name);
+  $('#cOut').value = c.out_dbu_at_0dbfs; $('#cIn').value = c.in_dbu_at_0dbfs;
+  $('#cHead').textContent = `Generator headroom above operating level: ${S.headroom_db.toFixed(1)} dB.`;
+  fillSelect($('#mPreset'), Object.entries(S.meter_presets), 'rec_level');
+  $('#mrlFlux').value = String(Math.round(c.mrl_flux)) ;
+  meterFreeVis();
+}
+$('#sSave').onclick = async ()=>{
+  const g={}; $$('[data-g]').forEach(i=>g[i.dataset.g]=parseFloat(i.value));
+  const din=$('#sDin').value, dout=$('#sDout').value;
+  await api('/api/config',{operating_level: $('#sOpC').value.trim() || $('#sOp').value, line_level_dbu: parseFloat($('#sLine').value),
+    speed_ips: parseFloat($('#sSpeed').value), eq: $('#sEq').value, tape: $('#sTape').value, sync_bandwidth: $('#sSyncBw').value,
+    tracks: parseInt($('#sTracks').value), device_in: din===''?null:parseInt(din), device_out: dout===''?null:parseInt(dout),
+    samplerate: parseInt($('#sFs').value), out_channels: parseRange($('#sOutCh').value), in_channels: parseRange($('#sInCh').value), guidelines:g});
+  $('#sMsg').textContent='Saved.'; refresh.done=false; refresh();
+};
+$('#cIf').onchange = async ()=>{ await api('/api/config',{interface_name:$('#cIf').value}); refresh.done=false; refresh(); };
+$('#cSave').onclick = async ()=>{
+  const body = {out_dbu_at_0dbfs: parseFloat($('#cOut').value), in_dbu_at_0dbfs: parseFloat($('#cIn').value)};
+  const nn = $('#cIfNew').value.trim(); if(nn){ await api('/api/config',{interface_name:nn}); }
+  await api('/api/config', body); refresh.done=false; refresh();
+};
+$('#cApply').onclick = ()=>api('/api/cal/loopback',{}).then(()=>{alert('Input trims stored.'); refresh.done=false; refresh();});
+$('#cTone').onclick = ()=>{ $('#mPreset').value='free'; $('#mFreq').value=1000; $('#mLevel').value=0; $('#mTarget').value=0; meterStart(); };
+$('#cApplyV').onclick = async ()=>{
+  let v = parseFloat($('#cRead').value); if(isNaN(v)) return;
+  if($('#cUnit').value==='v') v = 20*Math.log10(v/0.7746);
+  const r = await api('/api/cal/voltmeter',{reading_dbu:v}); await api('/api/meter/stop',{});
+  alert(`Output was ${r.error_db>=0?'+':''}${r.error_db.toFixed(2)} dB off; corrected.`); refresh.done=false; refresh();
+};
+$$('[data-run]').forEach(b=>b.onclick=()=>api('/api/run',{kind:b.dataset.run}).then(refresh));
+$$('[data-cap]').forEach(b=>b.onclick=()=>api('/api/capture/start',{purpose:b.dataset.cap}).then(refresh));
+$('#mrlFlux').onchange=()=>$('#mrlCustomL').style.display=$('#mrlFlux').value==='c'?'':'none';
+$('#mrlGo').onclick=()=>{ const v=$('#mrlFlux').value==='c'?parseFloat($('#mrlCustom').value):parseFloat($('#mrlFlux').value);
+  api('/api/capture/start',{purpose:'mrl',mrl_flux:v}).then(refresh); };
+
+function renderReports(){
+  const rows = S.reports.map(r=>`<tr><td><a href="/reports/${r.name}" target="_blank">${r.name.replace('.html','')}</a></td>
+    <td>${r.mode||''}</td><td style="color:var(--fail)">${r.fail??''}</td><td style="color:var(--warn)">${r.warn??''}</td><td style="color:var(--pass)">${r.pass??''}</td></tr>`);
+  $('#rTable').innerHTML = '<tr><th>Report</th><th>Type</th><th>Fail</th><th>Warn</th><th>Pass</th></tr>' + (rows.join('') || '<tr><td colspan=5 class=mute>No reports yet.</td></tr>');
+}
+
+// ---------------- meter
+function meterFreeVis(){ const f=$('#mPreset').value==='free'; $$('.mfree').forEach(e=>e.style.display=f?'':'none'); }
+$('#mPreset').onchange=()=>{ meterFreeVis(); if(meterTimer) meterStart(); };
+async function meterStart(){
+  const body={preset:$('#mPreset').value, ref_track:parseInt($('#mRef').value)||1, mrl_flux: S.config.mrl_flux};
+  if(body.preset==='free'){ body.freq=parseFloat($('#mFreq').value); body.level=parseFloat($('#mLevel').value); body.target=parseFloat($('#mTarget').value); }
+  await api('/api/meter/start', body);
+  $('#mStart').disabled=true; $('#mStop').disabled=false;
+  if(!meterTimer) meterTimer=setInterval(meterPoll, 200);
+}
+$('#mStart').onclick=meterStart;
+$('#mStop').onclick=async()=>{ await api('/api/meter/stop',{}); clearInterval(meterTimer); meterTimer=null; $('#mStart').disabled=false; $('#mStop').disabled=true; };
+$('#mPeak').onclick=()=>api('/api/meter/reset_peak',{});
+$('#mHold').onclick=()=>api('/api/meter/hold_ref',{});
+$('#mRef').onchange=()=>{ if(meterTimer) meterStart(); };
+function col(d,sc){ const a=Math.abs(d); return a<=0.25?'var(--pass)':a<=0.75?'var(--warn)':'var(--fail)'; }
+async function meterPoll(){
+  let r; try{ r = await (await fetch('/api/meter')).json(); }catch(e){ return; }
+  if(!r.running || !r.tracks) return;
+  const sc = parseFloat($('#mScale').value);
+  $('#mF').textContent = r.freq>=1000?(r.freq/1000).toFixed(3)+' kHz':r.freq.toFixed(1)+' Hz';
+  $('#mHint').innerHTML = `<b>${r.label}</b> · ${r.hint} <span class="mute">${r.ref?'Manual '+r.ref:''}</span>`;
+  $('#mTgt').textContent = r.target ? 'Target: '+r.target : '';
+  $('#mSlope').innerHTML = r.slope_us!=null ? `Timing slope T1→T${r.tracks.length}: <b class="big" style="color:${Math.abs(r.slope_us)<5?'var(--pass)':Math.abs(r.slope_us)<15?'var(--warn)':'var(--fail)'}">${r.slope_us>0?'+':''}${r.slope_us.toFixed(1)} µs</b>` : '';
+  const rows = $('#mRows');
+  if(rows.children.length!==r.tracks.length){
+    rows.innerHTML = r.tracks.map(t=>`<div class="mr" id="mr${t.track}"><div class="n">${t.track}</div>
+      <div class="scale"><div class="t"></div><div class="z"></div><div class="m"></div></div><div class="v"></div>
+      <div class="scale ph"><div class="z"></div><div class="m"></div></div><div class="x mute"></div></div>`).join('');
+  }
+  const tw = 0.25/sc*50;
+  r.tracks.forEach(t=>{
+    const el = $('#mr'+t.track); el.classList.toggle('dead', !t.alive);
+    const d = t.dev!=null ? t.dev : t.level;
+    const s = el.querySelectorAll('.scale');
+    s[0].querySelector('.t').style.cssText = `left:${50-tw}%;width:${2*tw}%`;
+    const m = s[0].querySelector('.m'); m.style.left = (50+Math.max(-1,Math.min(1,d/sc))*50)+'%'; m.style.background = t.dev!=null?col(d):'var(--info)';
+    el.querySelector('.v').textContent = (d>=0?'+':'')+d.toFixed(2);
+    // phase / timing lane (±50 µs) or peak/drop for bias
+    const pm = s[1].querySelector('.m');
+    if(r.phase){ pm.style.display=''; pm.style.left=(50+Math.max(-1,Math.min(1,t.time_us/50))*50)+'%'; pm.style.background='var(--info)';
+      el.querySelector('.x').textContent=(t.time_us>=0?'+':'')+t.time_us.toFixed(1)+' µs'; }
+    else if(r.peak_mode){ pm.style.display=''; pm.style.left=(50+Math.max(-1,Math.min(1,-(t.drop||0)/8))*50)+'%'; pm.style.background='var(--warn)';
+      el.querySelector('.x').textContent= t.drop!=null?('−'+t.drop.toFixed(1)+' dB'):''; }
+    else { pm.style.display='none'; el.querySelector('.x').textContent=(t.level>=0?'+':'')+t.level.toFixed(1)+' dB'; }
+  });
+}
+refresh(); setInterval(()=>{ if(document.visibilityState==='visible') refresh(); }, 1000);
+</script>
+</body>
+</html>
