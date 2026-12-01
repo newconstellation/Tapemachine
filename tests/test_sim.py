@@ -56,5 +56,18 @@ def test_mrl_readback():
     assert all(abs(x["level_db"]) < 0.5 for x in r["tracks"])
 
 
+
+def test_nr_snr_limits_and_note():
+    cfg = cfg8()
+    sig, sched, _ = S.render(cfg)
+    rec = sim.SimA820(cfg, faults=FAULTS).process(sig, cfg["samplerate"])[: len(sig)]
+    off = A.analyze(rec, cfg, sched, "playback")
+    on = A.analyze(rec, cfg, sched, "playback", nr_in_circuit=True)
+    lim = lambda r: next(c["limit"] for c in r["checks"] if c["test"] == "S/N unweighted")
+    assert lim(off) == "≥66 dB" and lim(on) == "≥81 dB"   # Dolby SR: +15 dB unweighted
+    assert any("switched out" in f["title"] for f in D.findings(off))
+    assert any("encode/decode" in f["title"] for f in D.findings(on))
+
+
 if __name__ == "__main__":
-    test_level_presets(); test_record_repro_finds_faults(); test_mrl_readback(); print("ok")
+    test_level_presets(); test_record_repro_finds_faults(); test_mrl_readback(); test_nr_snr_limits_and_note(); print("ok")

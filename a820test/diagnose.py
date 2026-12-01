@@ -21,6 +21,7 @@ REF = {
     "autocal": "4.5 Automatic Alignment (E 4/32)",
     "jumper": "4.8.2 Reproduce Amplifier jumpers (E 4/59)",
     "line": "4.1.6 Output level / LINE AMPLIFIER trimmer (E 4/8)",
+    "nrs": "4.5.5 Dolby/Telcom Alignment (E 4/41-45)",
 }
 
 
@@ -216,7 +217,22 @@ def findings(result):
                 f"About {fl['weighted_peak_pct']:.3f}% weighted peak (limit {lim}%).",
                 "Clean the capstan and all guides, check tape tension and the spooling motors. This "
                 "measurement is approximate; confirm with a flutter meter.")
-    if not F:
+    nr = m.get("nr_system", "none")
+    if nr and nr != "none" and mode not in ("loopback",):
+        if m.get("nr_in_circuit"):
+            add("info", f"{nr} was in circuit (encode/decode check)", [],
+                "This run checks the whole chain including the NR modules: the decoded result should match "
+                "what went in. Level and response errors here, when the same tracks pass with NR switched out, "
+                "point at the NRS interface level or the module itself.",
+                "Align the NRS interface level (NRS ALIGN, MANUAL ALIGN, CAL MODE) to Dolby level, then recheck.",
+                "nrs")
+        else:
+            add("info", f"{nr} must be switched out for these results to hold", [],
+                "Alignment measurements are only valid with the NR processing switched out (NRS OFF, or NRS "
+                "ALIGN / NRS TONE, which bypass it). With it in circuit, level, response and noise readings are "
+                "changed by the encoder and decoder.",
+                "If you are not sure NR was off for this run, switch it off and run again.", "nrs")
+    if not [f for f in F if f["severity"] != "info"]:
         add("pass", "Everything within tolerance", [], "No problems found in this run.", "")
     order = {"fail": 0, "warn": 1, "info": 2, "pass": 3}
     F.sort(key=lambda f: order[f["severity"]])

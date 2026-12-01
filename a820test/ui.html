@@ -83,6 +83,11 @@ a{color:var(--info)}
 
   <!-- TESTS -->
   <section id="test" class="on">
+    <div class="card" id="nrWarn" style="display:none;margin-bottom:14px;border-color:var(--warn)">
+      <b>Noise reduction fitted (<span id="nrName"></span>).</b> Switch it out for alignment and all tests below
+      (NRS OFF, or NRS ALIGN, which bypasses it). With it in circuit the encoder and decoder change level, response
+      and noise readings. The only exception is the NR decoding playback check. Manual 4.5.5, E 4/43.
+    </div>
     <div class="grid">
       <div class="card">
         <h2>1 · Reference tape (MRL)</h2>
@@ -111,12 +116,22 @@ a{color:var(--info)}
           <button class="b" data-cap="playback">Start (REPRO)</button>
           <button class="b" data-cap="sync">Start (SYNC)</button>
         </div>
+        <p class="nrsec" style="display:none">NR check: record the sequence with NR <b>on</b>, then play it back with NR on.
+          The decoded result should match what went in, so this tests the whole chain including the NR modules and their level.</p>
+        <div class="row nrsec" style="display:none"><button class="b" data-cap="playback-nr">Start (REPRO, NR decoding)</button></div>
       </div>
       <div class="card">
         <h2>4 · Record-to-sync crosstalk</h2>
         <p>Odd tracks READY in record, even tracks in SYNC. The app records 1 kHz and 10 kHz on odd tracks and measures the leak into
           the even sync outputs (manual: ≥20 dB at 1 kHz, ≥10 dB at 10 kHz). Swap odd/even routing in Settings to test the other half.</p>
         <div class="row"><button class="b" data-run="sync-crosstalk">Run sync crosstalk test</button></div>
+      </div>
+      <div class="card nrsec" style="display:none">
+        <h2>5 · Dolby level</h2>
+        <p>After the tape path is aligned: NRS ALIGN on, play a Dolby tone (A) or Dolby noise (SR) section, and use the live
+          meter's Dolby presets. Every track should read the Dolby level from Settings. Set it in MANUAL ALIGN (CAL MODE
+          for the in-house standard, UNCAL MODE per channel for incoming tapes), then STORE.</p>
+        <div class="row"><button class="b" id="goDolby">Open the Dolby meter</button></div>
       </div>
     </div>
   </section>
@@ -204,6 +219,8 @@ a{color:var(--info)}
         <label>Equalisation<select id="sEq"><option>NAB</option><option>CCIR</option><option>AES</option></select></label>
         <label>Tape<select id="sTape"></select></label>
         <label>Sync jumper<select id="sSyncBw"><option>narrow</option><option>wide</option></select></label>
+        <label>Noise reduction fitted<select id="sNr"></select></label>
+        <label>Dolby level (dB re op. level)<input id="sDolby" type="number" step="0.5"></label>
         <label>Tracks<select id="sTracks"><option>24</option><option>16</option><option>8</option></select></label>
       </div>
       <h2 style="margin-top:18px">Interface routing</h2>
@@ -283,7 +300,11 @@ function initForms(){
   fillSelect($('#sOp'), Object.entries(S.presets), S.presets[c.operating_level]?c.operating_level:'+3');
   if(!S.presets[c.operating_level]) $('#sOpC').value = c.operating_level;
   $('#sLine').value = String(c.line_level_dbu); $('#sSpeed').value = String(c.speed_ips); $('#sEq').value = c.eq;
-  fillSelect($('#sTape'), S.tapes.map(t=>[t,t]), c.tape); $('#sSyncBw').value = c.sync_bandwidth; $('#sTracks').value = String(c.tracks);
+  fillSelect($('#sTape'), S.tapes.map(t=>[t,t]), c.tape);
+  fillSelect($('#sNr'), S.nr_systems.map(t=>[t,t]), c.nr_system); $('#sDolby').value = c.dolby_level_db;
+  const nrOn = c.nr_system && c.nr_system!=='none';
+  $('#nrWarn').style.display = nrOn?'':'none'; $('#nrName').textContent = c.nr_system;
+  $$('.nrsec').forEach(e=>e.style.display = nrOn?'':'none'); $('#sSyncBw').value = c.sync_bandwidth; $('#sTracks').value = String(c.tracks);
   const ins = [['','System default'], ...S.devices.filter(d=>d.inputs>0).map(d=>[d.index,`${d.name} (${d.inputs} in)`])];
   const outs = [['','System default'], ...S.devices.filter(d=>d.outputs>0).map(d=>[d.index,`${d.name} (${d.outputs} out)`])];
   fillSelect($('#sDin'), ins, c.device_in ?? ''); fillSelect($('#sDout'), outs, c.device_out ?? '');
@@ -302,7 +323,8 @@ $('#sSave').onclick = async ()=>{
   const g={}; $$('[data-g]').forEach(i=>g[i.dataset.g]=parseFloat(i.value));
   const din=$('#sDin').value, dout=$('#sDout').value;
   await api('/api/config',{operating_level: $('#sOpC').value.trim() || $('#sOp').value, line_level_dbu: parseFloat($('#sLine').value),
-    speed_ips: parseFloat($('#sSpeed').value), eq: $('#sEq').value, tape: $('#sTape').value, sync_bandwidth: $('#sSyncBw').value,
+    speed_ips: parseFloat($('#sSpeed').value), eq: $('#sEq').value, tape: $('#sTape').value,
+    nr_system: $('#sNr').value, dolby_level_db: parseFloat($('#sDolby').value)||0, sync_bandwidth: $('#sSyncBw').value,
     tracks: parseInt($('#sTracks').value), device_in: din===''?null:parseInt(din), device_out: dout===''?null:parseInt(dout),
     samplerate: parseInt($('#sFs').value), out_channels: parseRange($('#sOutCh').value), in_channels: parseRange($('#sInCh').value), guidelines:g});
   $('#sMsg').textContent='Saved.'; refresh.done=false; refresh();
@@ -323,6 +345,7 @@ $('#cApplyV').onclick = async ()=>{
 };
 $$('[data-run]').forEach(b=>b.onclick=()=>api('/api/run',{kind:b.dataset.run}).then(refresh));
 $$('[data-cap]').forEach(b=>b.onclick=()=>api('/api/capture/start',{purpose:b.dataset.cap}).then(refresh));
+$('#goDolby').onclick=()=>{ $('#nav button[data-t=meter]').click(); $('#mPreset').value = (S.config.nr_system||'').includes('SR')?'dolby_noise':'dolby_tone'; meterFreeVis(); };
 $('#mrlFlux').onchange=()=>$('#mrlCustomL').style.display=$('#mrlFlux').value==='c'?'':'none';
 $('#mrlGo').onclick=()=>{ const v=$('#mrlFlux').value==='c'?parseFloat($('#mrlCustom').value):parseFloat($('#mrlFlux').value);
   api('/api/config',{mrl_flux:v}).then(()=>api('/api/capture/start',{purpose:'mrl',mrl_flux:v})).then(refresh); };

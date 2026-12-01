@@ -149,6 +149,13 @@ CROSSTALK_SPEC = {
     "sync": {1000.0: 20.0, 10000.0: 10.0},
 }
 
+# Typical S/N improvement with NR in circuit, manual E 1/18 (Dolby SR / Telcom c4E).
+NR_SNR_GAIN_DB = {
+    "Dolby SR": {"unweighted": 15.0, "a_weighted": 20.0},
+    "Telcom c4": {"unweighted": 20.0, "a_weighted": 20.0},
+}
+NR_SYSTEMS = ("none", "Dolby A", "Dolby SR", "Dolby A/SR", "Telcom c4")
+
 THD3_MAX_PCT = 1.0          # 3rd harmonic at 1 kHz, 510 nWb/m, all speeds
 FLUTTER_MAX_PCT = {30.0: 0.03, 15.0: 0.04, 7.5: 0.06}  # peak weighted DIN 45507
 SPEED_DEVIATION_MAX_PCT = 0.2

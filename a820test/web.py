@@ -63,7 +63,7 @@ class App:
         return dict(config=cfg, job=dict(self.job), devices=devs, device_error=dev_err,
                     presets={k: v[0] for k, v in ST.LEVEL_PRESETS.items()},
                     tapes=list(ST.OVERBIAS_TABLE), meter_presets={k: v["label"] for k, v in M.PRESETS.items()},
-                    reports=self.reports(), headroom_db=C.headroom_db(self.cfg),
+                    reports=self.reports(), headroom_db=C.headroom_db(self.cfg), nr_systems=list(ST.NR_SYSTEMS),
                     overbias=ST.overbias_for(self.cfg["tape"], self.cfg["speed_ips"]),
                     capture_seconds=self.be.capture_seconds() if self.job["state"] == "capturing" else 0)
 
@@ -153,7 +153,8 @@ class App:
         self.be.capture_start()
         what = {"mrl": "Play the reference tape now (REPRO).",
                 "playback": "Play back the recorded test sequence now (tracks in REPRO).",
-                "sync": "Play back the recorded test sequence now (tracks in SYNC)."}[purpose]
+                "sync": "Play back the recorded test sequence now (tracks in SYNC).",
+                "playback-nr": "Play back the sequence that was recorded with NR on, NR on (decoding), tracks in REPRO."}[purpose]
         self._set(state="capturing", progress=0.0, kind=purpose, report=None,
                   message=what + " Press Stop & analyse when it has finished.")
 
@@ -173,7 +174,8 @@ class App:
                     res = mrl.analyze(rec, cfg, cap["mrl_flux"])
                 else:
                     _, sched, _ = S.render(cfg)
-                    res = A.analyze(rec, cfg, sched, mode=cap["purpose"])
+                    nr = cap["purpose"] == "playback-nr"
+                    res = A.analyze(rec, cfg, sched, mode="playback" if nr else cap["purpose"], nr_in_circuit=nr)
                 self._finish(res, cap["purpose"])
             except Exception as exc:
                 traceback.print_exc()

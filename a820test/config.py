@@ -44,6 +44,10 @@ DEFAULTS = {
     "guidelines": dict(standards.DEFAULT_GUIDELINES),
     # Reference tape (MRL) defaults
     "mrl_flux": 355.0,
+    # Noise reduction fitted in the A820 (NRS interface). Tests assume it is switched out
+    # (NRS OFF or NRS ALIGN) unless a run is marked as an encode/decode check.
+    "nr_system": "Dolby SR",      # none, Dolby A, Dolby SR, Dolby A/SR, Telcom c4
+    "dolby_level_db": 0.0,        # Dolby level re operating level (A820 default 0 VU)
     "simulate": False,
     "interface_profiles": {
         # 0 dBFS figures are placeholders: set them to match how the unit is
