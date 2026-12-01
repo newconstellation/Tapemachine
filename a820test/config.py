@@ -43,7 +43,7 @@ DEFAULTS = {
     # Guidelines (not in the manual)
     "guidelines": dict(standards.DEFAULT_GUIDELINES),
     # Reference tape (MRL) defaults
-    "mrl_flux": 250.0,
+    "mrl_flux": 355.0,
     "simulate": False,
     "interface_profiles": {
         # 0 dBFS figures are placeholders: set them to match how the unit is

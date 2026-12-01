@@ -91,8 +91,8 @@ a{color:var(--info)}
           <li>Press Stop &amp; analyse after the last tone.</li></ol>
         <div class="row">
           <label>Tape flux (nWb/m)<select id="mrlFlux">
-            <option>185</option><option>200</option><option selected>250</option><option>320</option>
-            <option>355</option><option>370</option><option>510</option><option value="c">custom…</option></select></label>
+            <option>185</option><option>200</option><option>250</option><option>320</option>
+            <option selected>355</option><option>370</option><option>510</option><option value="c">custom…</option></select></label>
           <label id="mrlCustomL" style="display:none">Custom<input id="mrlCustom" type="number" value="250"></label>
           <button class="b p" id="mrlGo">Start</button>
         </div>
@@ -293,7 +293,9 @@ function initForms(){
   $('#cOut').value = c.out_dbu_at_0dbfs; $('#cIn').value = c.in_dbu_at_0dbfs;
   $('#cHead').textContent = `Generator headroom above operating level: ${S.headroom_db.toFixed(1)} dB.`;
   fillSelect($('#mPreset'), Object.entries(S.meter_presets), 'rec_level');
-  $('#mrlFlux').value = String(Math.round(c.mrl_flux)) ;
+  const mf = String(Math.round(c.mrl_flux));
+  if([...$('#mrlFlux').options].some(o=>o.value===mf)) $('#mrlFlux').value = mf;
+  else { $('#mrlFlux').value='c'; $('#mrlCustom').value=mf; $('#mrlCustomL').style.display=''; }
   meterFreeVis();
 }
 $('#sSave').onclick = async ()=>{
@@ -323,7 +325,7 @@ $$('[data-run]').forEach(b=>b.onclick=()=>api('/api/run',{kind:b.dataset.run}).t
 $$('[data-cap]').forEach(b=>b.onclick=()=>api('/api/capture/start',{purpose:b.dataset.cap}).then(refresh));
 $('#mrlFlux').onchange=()=>$('#mrlCustomL').style.display=$('#mrlFlux').value==='c'?'':'none';
 $('#mrlGo').onclick=()=>{ const v=$('#mrlFlux').value==='c'?parseFloat($('#mrlCustom').value):parseFloat($('#mrlFlux').value);
-  api('/api/capture/start',{purpose:'mrl',mrl_flux:v}).then(refresh); };
+  api('/api/config',{mrl_flux:v}).then(()=>api('/api/capture/start',{purpose:'mrl',mrl_flux:v})).then(refresh); };
 
 function renderReports(){
   const rows = S.reports.map(r=>`<tr><td><a href="/reports/${r.name}" target="_blank">${r.name.replace('.html','')}</a></td>
