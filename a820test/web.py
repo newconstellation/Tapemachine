@@ -141,11 +141,70 @@ class App:
             devs, dev_err = [], str(exc)
         cfg = {k: v for k, v in self.cfg.items()}
         return dict(config=cfg, job=dict(self.job), devices=devs, device_error=dev_err,
+                    device_status=self.device_status(devs),
                     presets={k: v[0] for k, v in ST.LEVEL_PRESETS.items()},
                     tapes=list(ST.OVERBIAS_TABLE), meter_presets={k: v["label"] for k, v in M.PRESETS.items()},
                     reports=self.reports(), headroom_db=C.headroom_db(self.cfg), nr_systems=list(ST.NR_SYSTEMS),
                     overbias=ST.overbias_for(self.cfg["tape"], self.cfg["speed_ips"]),
                     capture_seconds=self.be.capture_seconds() if self.job["state"] == "capturing" else 0)
+
+    def device_status(self, devs):
+        """Which device each side is using right now, whether it is connected, and whether it has
+        enough channels for the track routing."""
+        out = {}
+        sim = isinstance(self.be, audio.SimAudio)
+        for side, key, chans, kind in (("in", "device_in", "in_channels", "inputs"),
+                                       ("out", "device_out", "out_channels", "outputs")):
+            want = self.cfg.get(key)
+            need = max(self.cfg[chans])
+            st = dict(setting=want, need=need, found=False, name=None, channels=0, problem=None)
+            if sim:
+                st.update(found=True, name="Simulated A820", channels=24)
+            else:
+                try:
+                    idx = audio.RealAudio.resolve(want, "input" if side == "in" else "output")
+                    if idx is None:
+                        import sounddevice as sd
+                        idx = sd.default.device[0 if side == "in" else 1]
+                    d = next((d for d in devs if d["index"] == idx), None)
+                    if d:
+                        st.update(found=True, name=d["name"], channels=d[kind])
+                except Exception as exc:
+                    st["problem"] = str(exc)
+                if st["found"] and st["channels"] < need:
+                    st["problem"] = (f"{st['name']} has {st['channels']} {kind}; the track routing needs {need}. "
+                                     f"Pick the interface or change the routing in Settings.")
+                elif not st["found"] and not st["problem"]:
+                    st["problem"] = "No device found."
+            out[side] = st
+        return out
+
+    def rescan_devices(self):
+        if self.busy():
+            raise RuntimeError("A test is running.")
+        self.meter.stop()
+        self._pause_monitor()
+        devs = self.be.devices(rescan=True)
+        self._resume_monitor_quietly()
+        return devs
+
+    def select_device(self, name, which="both", profile=None):
+        """Pick an interface by name for input, output or both (sides the device lacks are left alone).
+        With profile, first switch to that interface profile (its 0 dBFS figures and trims)."""
+        if profile and profile != self.cfg["interface_name"]:
+            self.update_config(dict(interface_name=profile))
+        devs = self.be.devices()
+        d = next((d for d in devs if d["name"] == name), None) if name else None
+        if name and not d:
+            raise RuntimeError(f"'{name}' is not connected.")
+        upd = {}
+        if which in ("both", "in") and (d is None or d["inputs"] > 0):
+            upd["device_in"] = name or None
+        if which in ("both", "out") and (d is None or d["outputs"] > 0):
+            upd["device_out"] = name or None
+        if not upd:
+            raise RuntimeError(f"'{name}' has no {'inputs' if which == 'in' else 'outputs'}.")
+        self.update_config(upd)
 
     def reports(self):
         if not os.path.isdir(self.results_dir):
@@ -351,6 +410,10 @@ def _handler(app: App):
                                        ("preset", "freq", "level", "target", "tracks", "ref_track", "mrl_flux")})
                 elif p == "/api/meter/stop":
                     app.stop_meter()
+                elif p == "/api/devices/rescan":
+                    app.rescan_devices()
+                elif p == "/api/devices/select":
+                    app.select_device(data.get("name"), data.get("which", "both"), data.get("profile"))
                 elif p == "/api/monitor":
                     app.monitor(bool(data.get("on")))
                 elif p == "/api/levels/reset_clip":

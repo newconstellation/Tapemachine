@@ -60,7 +60,12 @@ a{color:var(--info)}
 .mute{color:var(--mute)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
 /* I/O meters */
-.iohead{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.devbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.devbar select{min-width:280px}
+.devst{font-size:13px;align-self:center}
+.devst.ok{color:var(--pass)}.devst.bad{color:var(--fail)}
+.iohead{
+display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
 .iohead .sep{width:1px;align-self:stretch;background:var(--line)}
 .iosum{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--mute)}
 .iosum b{color:var(--ink);font-variant-numeric:tabular-nums}
@@ -164,6 +169,12 @@ a{color:var(--info)}
   <!-- I/O METERS -->
   <section id="io">
     <div class="card">
+      <div class="devbar">
+        <label>Audio interface<select id="ioDev"></select></label>
+        <button class="b" id="ioRescan" title="Look again for interfaces that were plugged in or switched on after the app started">Rescan</button>
+        <span class="devst" id="ioDevSt"></span>
+        <button class="b" id="ioProf" style="display:none"></button>
+      </div>
       <div class="iohead">
         <button class="b" id="ioMon">Monitor inputs</button>
         <div class="sep"></div>
@@ -324,6 +335,7 @@ async function refresh(){
   $('#stSim').textContent = c.simulate ? 'SIMULATOR' : '';
   showJob(S.job);
   if(!refresh.done){ initForms(); refresh.done = true; }
+  devSelects(); devStatus();
   renderReports();
 }
 function showJob(j){
@@ -357,9 +369,7 @@ function initForms(){
   const nrOn = c.nr_system && c.nr_system!=='none';
   $('#nrWarn').style.display = nrOn?'':'none'; $('#nrName').textContent = c.nr_system;
   $$('.nrsec').forEach(e=>e.style.display = nrOn?'':'none'); $('#sSyncBw').value = c.sync_bandwidth; $('#sTracks').value = String(c.tracks);
-  const ins = [['','System default'], ...S.devices.filter(d=>d.inputs>0).map(d=>[d.index,`${d.name} (${d.inputs} in)`])];
-  const outs = [['','System default'], ...S.devices.filter(d=>d.outputs>0).map(d=>[d.index,`${d.name} (${d.outputs} out)`])];
-  fillSelect($('#sDin'), ins, c.device_in ?? ''); fillSelect($('#sDout'), outs, c.device_out ?? '');
+  devSelects(true);
   $('#sFs').value = String(c.samplerate); $('#sOutCh').value = rangeStr(c.out_channels); $('#sInCh').value = rangeStr(c.in_channels);
   $('#sGuide').innerHTML = Object.entries(c.guidelines).map(([k,v])=>`<label>${GUIDE_LABELS[k]||k}<input data-g="${k}" type="number" step="0.1" value="${v}"></label>`).join('');
   fillSelect($('#cIf'), Object.keys(c.interface_profiles).map(n=>[n,n]), c.interface_name);
@@ -377,7 +387,7 @@ $('#sSave').onclick = async ()=>{
   await api('/api/config',{operating_level: $('#sOpC').value.trim() || $('#sOp').value, line_level_dbu: parseFloat($('#sLine').value),
     speed_ips: parseFloat($('#sSpeed').value), eq: $('#sEq').value, tape: $('#sTape').value,
     nr_system: $('#sNr').value, dolby_level_db: parseFloat($('#sDolby').value)||0, sync_bandwidth: $('#sSyncBw').value,
-    tracks: parseInt($('#sTracks').value), device_in: din===''?null:parseInt(din), device_out: dout===''?null:parseInt(dout),
+    tracks: parseInt($('#sTracks').value), device_in: din===''?null:din, device_out: dout===''?null:dout,
     samplerate: parseInt($('#sFs').value), out_channels: parseRange($('#sOutCh').value), in_channels: parseRange($('#sInCh').value), guidelines:g});
   $('#sMsg').textContent='Saved.'; refresh.done=false; refresh();
 };
@@ -538,6 +548,63 @@ $('#ioTone').onclick = async ()=>{
       target:parseFloat($('#ioLevel').value)||0, tracks: tr ? parseRange(tr) : null});
   }
   ioPoll();
+};
+// ---------------- device picker
+const PROFILE_FOR = [[/orion/i,'Antelope Orion 32HD'],[/uln|metric ?halo|mio/i,'Metric Halo ULN']];
+function escH(t){ return String(t).replace(/[&<>"]/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
+function devName(v){ // older settings stored an index
+  if(typeof v === 'number'){ const d = S.devices.find(d=>d.index===v); return d ? d.name : ''; }
+  return v ?? '';
+}
+function devOpts(list, cur, extra){
+  const known = new Set(list.map(d=>d[0]));
+  if(cur && !known.has(cur)) list.push([cur, `${cur} (not connected)`]);
+  return [...extra, ...list];
+}
+function devSelects(settingsToo){
+  const c = S.config, din = devName(c.device_in), dout = devName(c.device_out);
+  const ins = devOpts(S.devices.filter(d=>d.inputs>0).map(d=>[d.name,`${d.name} (${d.inputs} in)`]), din, [['','System default']]);
+  const outs = devOpts(S.devices.filter(d=>d.outputs>0).map(d=>[d.name,`${d.name} (${d.outputs} out)`]), dout, [['','System default']]);
+  if(settingsToo){ fillSelectSafe($('#sDin'), ins, din); fillSelectSafe($('#sDout'), outs, dout); }
+  const both = S.devices.map(d=>[d.name, `${d.name} (${d.inputs} in / ${d.outputs} out)`]);
+  const extra = [['','System default']];
+  if(din !== dout) extra.unshift(['__sep', `Separate: ${din||'default'} in, ${dout||'default'} out`]);
+  fillSelectSafe($('#ioDev'), devOpts(both, din===dout?din:'', extra), din===dout ? din : '__sep');
+}
+function fillSelectSafe(sel, items, val){ // keep the user's open choice from being reset every second
+  const html = items.map(([v,l])=>`<option value="${escH(v)}">${escH(l)}</option>`).join('');
+  if(sel.dataset.h !== html){ sel.innerHTML = html; sel.dataset.h = html; }
+  if(document.activeElement !== sel) sel.value = String(val);
+}
+function devStatus(){
+  const st = S.device_status, el = $('#ioDevSt'), c = S.config;
+  if(S.device_error){ el.className='devst bad'; el.textContent = 'Audio is not available: '+S.device_error; return; }
+  if(!st) return;
+  const probs = [st.in.problem, st.out.problem].filter(Boolean);
+  if(probs.length){ el.className='devst bad'; el.textContent = [...new Set(probs)].join(' '); }
+  else { el.className='devst ok';
+    el.textContent = st.in.name===st.out.name ? `✓ ${st.in.name}: ${st.in.channels} in, ${st.out.channels} out`
+      : `✓ In: ${st.in.name} (${st.in.channels}) · Out: ${st.out.name} (${st.out.channels})`; }
+  const name = st.out.name || st.in.name || '';
+  const prof = (PROFILE_FOR.find(([re])=>re.test(name))||[])[1];
+  const b = $('#ioProf');
+  if(prof && prof !== c.interface_name && !c.simulate){ b.style.display=''; b.textContent = `Use the ${prof} level settings`; b.dataset.p = prof; }
+  else b.style.display='none';
+  $('#stIf').textContent = `${c.interface_name}${c.interface_calibrated?' (calibrated)':' (not calibrated)'}` + (name && !c.simulate ? ` · ${name}` : '');
+}
+$('#ioDev').onchange = async ()=>{
+  const v = $('#ioDev').value; if(v==='__sep') return;
+  const prof = (PROFILE_FOR.find(([re])=>re.test(v))||[])[1];
+  await api('/api/devices/select', {name: v || null, which:'both', profile: prof && prof!==S.config.interface_name && S.config.interface_profiles[prof] ? prof : null});
+  refresh.done=false; await refresh();
+};
+$('#ioRescan').onclick = async ()=>{ $('#ioRescan').disabled = true;
+  try{ await api('/api/devices/rescan',{}); refresh.done=false; await refresh(); } finally { $('#ioRescan').disabled = false; } };
+$('#ioProf').onclick = async ()=>{
+  const st = S.device_status, din = devName(S.config.device_in), dout = devName(S.config.device_out);
+  await api('/api/config',{interface_name: $('#ioProf').dataset.p});
+  await api('/api/config',{device_in: din||null, device_out: dout||null});
+  refresh.done=false; await refresh();
 };
 refresh(); setInterval(()=>{ if(document.visibilityState==='visible') refresh(); }, 1000);
 </script>
