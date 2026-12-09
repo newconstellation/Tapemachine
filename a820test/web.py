@@ -36,6 +36,9 @@ class App:
         self.job = dict(state="idle", progress=0.0, message="", report=None, kind=None)
         self.meter = None
         self.be = None
+        self.tap = None
+        self.monitor_on = False      # user asked for input monitoring on the I/O page
+        self._monitoring = False     # the monitor stream is actually open
         self.last_result = None
         self._new_backend()
 
@@ -43,8 +46,85 @@ class App:
     def _new_backend(self):
         if self.meter:
             self.meter.stop()
-        self.be = audio.backend(self.cfg)
+        self._pause_monitor()
+        self.tap = audio.LevelTap(int(self.cfg["tracks"]))
+        self.be = audio.backend(self.cfg, self.tap)
         self.meter = M.Meter(self.cfg, self.be)
+        self._resume_monitor_quietly()
+
+    # -------------------------------------------------------------- I/O meters
+    def _pause_monitor(self):
+        """Close the input-only monitor stream so a test or the live meter can open the interface."""
+        if self._monitoring and self.be:
+            self.be.monitor_stop()
+        self._monitoring = False
+
+    def _resume_monitor(self):
+        if self.monitor_on and not self._monitoring and not self.busy() and not (self.meter and self.meter.running):
+            try:
+                self.be.monitor_start()
+                self._monitoring = True
+            except Exception:
+                traceback.print_exc()
+                self.monitor_on = False
+                raise
+
+    def monitor(self, on):
+        self.monitor_on = bool(on)
+        if on:
+            self._resume_monitor()
+        else:
+            self._pause_monitor()
+
+    def start_meter(self, **kw):
+        if self.busy():
+            raise RuntimeError("A test is running.")
+        self._pause_monitor()
+        self.meter.configure(**kw)
+        self.meter.start()
+
+    def stop_meter(self):
+        self.meter.stop()
+        self._resume_monitor_quietly()
+
+    def _resume_monitor_quietly(self):
+        try:
+            self._resume_monitor()
+        except Exception:
+            pass
+
+    def levels(self):
+        """Send and return levels per track, in dBFS and dB re operating level."""
+        cfg = self.cfg
+        raw = self.tap.read()
+        n = int(cfg["tracks"])
+        line = cfg["line_level_dbu"]
+        o0, i0 = cfg["out_dbu_at_0dbfs"], cfg["in_dbu_at_0dbfs"]
+        if self.busy():
+            src = {"running": "Test: playing the sequence and reading back", "capturing": "Recording from tape",
+                   "analyzing": "Analysing"}[self.job["state"]]
+        elif self.meter.running:
+            src = "Live meter: " + self.meter.p.get("label", "")
+        elif self._monitoring:
+            src = "Monitoring inputs"
+        else:
+            src = ""
+        tracks = []
+        for i in range(n):
+            ot, it = cfg["out_trim_db"][i], cfg["in_trim_db"][i]
+            o_rms, i_rms = raw["out"]["rms_dbfs"][i], raw["in"]["rms_dbfs"][i]
+            tracks.append(dict(
+                track=i + 1,
+                out_rms=o_rms, out_peak=raw["out"]["peak_dbfs"][i], out_clip=raw["out"]["clip"][i],
+                out_re_op=round(o_rms - line + o0 + ot, 2), out_ref_dbfs=round(C.out_dbfs_for(cfg, 0.0, i), 2),
+                in_rms=i_rms, in_peak=raw["in"]["peak_dbfs"][i], in_clip=raw["in"]["clip"][i],
+                in_re_op=round(C.in_db_re_op(cfg, i_rms, i), 2), in_ref_dbfs=round(line - i0 - it, 2)))
+        nr = cfg.get("nr_system") and cfg.get("nr_system") != "none"
+        return dict(source=src, out_active=raw["out"]["active"], in_active=raw["in"]["active"],
+                    monitor=self.monitor_on, line_level_dbu=line, out_dbu_at_0dbfs=o0, in_dbu_at_0dbfs=i0,
+                    operating_level=cfg["operating_level"], operating_flux=round(cfg["operating_flux"], 1),
+                    dolby_level_db=float(cfg.get("dolby_level_db", 0.0)) if nr else None,
+                    meter_gen=bool(self.meter.running and self.meter.p.get("freq")), tracks=tracks)
 
     def _set(self, **kw):
         with self.lock:
@@ -115,6 +195,7 @@ class App:
         if self.busy():
             raise RuntimeError("Already running.")
         self.meter.stop()
+        self._pause_monitor()
         cfg = copy.deepcopy(self.cfg)
         seq_kind = "sync-crosstalk" if kind == "sync-crosstalk" else "full"
         sig, sched, total = S.render(cfg, seq_kind)
@@ -133,6 +214,8 @@ class App:
             except Exception as exc:
                 traceback.print_exc()
                 self._set(state="error", message=str(exc))
+            finally:
+                self._resume_monitor_quietly()
         threading.Thread(target=work, daemon=True).start()
 
     def capture_start(self, purpose, mrl_flux=None):
@@ -140,6 +223,7 @@ class App:
         if self.busy():
             raise RuntimeError("Already running.")
         self.meter.stop()
+        self._pause_monitor()
         cfg = copy.deepcopy(self.cfg)
         self._cap = dict(purpose=purpose, cfg=cfg, mrl_flux=float(mrl_flux or cfg["mrl_flux"]))
         if isinstance(self.be, audio.SimAudio):
@@ -180,6 +264,8 @@ class App:
             except Exception as exc:
                 traceback.print_exc()
                 self._set(state="error", message=str(exc))
+            finally:
+                self._resume_monitor_quietly()
         threading.Thread(target=work, daemon=True).start()
 
     # -------------------------------------------------------------- calibration
@@ -228,6 +314,8 @@ def _handler(app: App):
                         return self._send(200, f.read(), "text/html; charset=utf-8")
                 if p == "/api/state":
                     return self._json(app.state())
+                if p == "/api/levels":
+                    return self._json(app.levels())
                 if p == "/api/meter":
                     return self._json(app.meter.read() if app.meter.running else dict(running=False))
                 if p.startswith("/reports/"):
@@ -259,13 +347,14 @@ def _handler(app: App):
                 elif p == "/api/capture/stop":
                     app.capture_stop()
                 elif p == "/api/meter/start":
-                    if app.busy():
-                        raise RuntimeError("A test is running.")
-                    app.meter.configure(**{k: v for k, v in data.items() if k in
-                                           ("preset", "freq", "level", "target", "tracks", "ref_track", "mrl_flux")})
-                    app.meter.start()
+                    app.start_meter(**{k: v for k, v in data.items() if k in
+                                       ("preset", "freq", "level", "target", "tracks", "ref_track", "mrl_flux")})
                 elif p == "/api/meter/stop":
-                    app.meter.stop()
+                    app.stop_meter()
+                elif p == "/api/monitor":
+                    app.monitor(bool(data.get("on")))
+                elif p == "/api/levels/reset_clip":
+                    app.tap.reset_clip()
                 elif p == "/api/meter/reset_peak":
                     app.meter.reset_peak()
                 elif p == "/api/meter/hold_ref":
@@ -300,5 +389,6 @@ def serve(port=8820, open_browser=True, simulate=None, cfg_path=C.CONFIG_PATH, r
         pass
     finally:
         app.meter.stop()
+        app.monitor(False)
         srv.server_close()
     return app

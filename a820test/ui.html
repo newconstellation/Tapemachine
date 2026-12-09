@@ -59,6 +59,30 @@ a{color:var(--info)}
 .hint{background:var(--track);border-radius:8px;padding:8px 10px;margin-top:10px;color:var(--ink)}
 .mute{color:var(--mute)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+/* I/O meters */
+.iohead{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.iohead .sep{width:1px;align-self:stretch;background:var(--line)}
+.iosum{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--mute)}
+.iosum b{color:var(--ink);font-variant-numeric:tabular-nums}
+.bridge{display:flex;gap:0;margin-top:14px;overflow-x:auto;padding-bottom:4px}
+.axis{position:relative;width:34px;flex:none;height:280px;margin-top:6px;font-size:10px;color:var(--mute);font-variant-numeric:tabular-nums}
+.axis span{position:absolute;right:4px;transform:translateY(50%)}
+.strip{flex:1 0 34px;min-width:34px;display:flex;flex-direction:column;align-items:center;border-left:1px solid var(--line)}
+.strip .tn{font-weight:700;font-size:12px;height:16px}
+.strip .clips{display:flex;gap:3px;height:6px;margin-bottom:0}
+.strip .clips i{width:11px;height:6px;border-radius:2px;background:var(--track)}
+.strip .clips i.on{background:var(--fail)}
+.bars{display:flex;gap:3px;height:280px}
+.vb{position:relative;width:11px;height:100%;background:var(--track);border-radius:2px;overflow:hidden}
+.vb .f{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--pass)}
+.vb .pk{position:absolute;left:0;right:0;height:2px;background:var(--ink);opacity:.8;bottom:-4px}
+.vb .ref{position:absolute;left:-1px;right:-1px;height:2px;background:var(--accent)}
+.vb.o .f{background:var(--info)}
+.strip .rd{font-size:10.5px;font-variant-numeric:tabular-nums;text-align:center;line-height:1.3;margin-top:4px;white-space:nowrap}
+.strip .rd .dl{font-weight:700}
+.strip.idle .bars{opacity:.35}
+.lg{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+@media (max-width:640px){.bars{height:200px}.axis{height:200px}}
 @media (max-width:640px){.mr{grid-template-columns:28px 1fr 60px}.mr .ph,.mr .x{display:none}}
 </style>
 </head>
@@ -67,6 +91,7 @@ a{color:var(--info)}
   <h1>A820 <span>Test</span></h1>
   <nav id="nav">
     <button data-t="test" class="on">Tests</button>
+    <button data-t="io">I/O meters</button>
     <button data-t="meter">Live meter</button>
     <button data-t="cal">Interface calibration</button>
     <button data-t="settings">Settings</button>
@@ -133,6 +158,33 @@ a{color:var(--info)}
           for the in-house standard, UNCAL MODE per channel for incoming tapes), then STORE.</p>
         <div class="row"><button class="b" id="goDolby">Open the Dolby meter</button></div>
       </div>
+    </div>
+  </section>
+
+  <!-- I/O METERS -->
+  <section id="io">
+    <div class="card">
+      <div class="iohead">
+        <button class="b" id="ioMon">Monitor inputs</button>
+        <div class="sep"></div>
+        <label>Tone (Hz)<input id="ioFreq" type="number" value="1000"></label>
+        <label>Level (dB re op.)<input id="ioLevel" type="number" value="0" step="1"></label>
+        <label>Tracks<input id="ioTracks" placeholder="all" style="width:80px"></label>
+        <button class="b p" id="ioTone">Send tone</button>
+        <div class="sep"></div>
+        <label>Readout<select id="ioUnit"><option value="op">dB re operating level</option><option value="dbfs">dBFS</option><option value="dbu">dBu</option></select></label>
+        <button class="b" id="ioClip">Reset clips</button>
+      </div>
+      <div class="hint" id="ioHint"></div>
+      <div class="iosum" id="ioSum"></div>
+      <div class="bridge" id="ioBridge"></div>
+      <p class="mute" style="font-size:12.5px;margin:10px 0 0">
+        <span class="lg" style="background:var(--info)"></span>S = send (interface output to the A820 line in) &nbsp;
+        <span class="lg" style="background:var(--pass)"></span>R = return (A820 line out to the interface input) &nbsp;
+        <span class="lg" style="background:var(--accent)"></span>operating level &nbsp;
+        Bars show RMS (300 ms) on a dBFS scale with a peak-hold line; the red square above a bar latches on a clip.
+        Numbers under each track: return, send, and Δ = return − send (the gain through the machine).
+        Send meters show what this app sends; a DAW playing into the machine is not seen here, only its return.</p>
     </div>
   </section>
 
@@ -403,6 +455,90 @@ async function meterPoll(){
     else { pm.style.display='none'; el.querySelector('.x').textContent=(t.level>=0?'+':'')+t.level.toFixed(1)+' dB'; }
   });
 }
+// ---------------- I/O meters
+const IO = {timer:null, hold:{}, built:0};
+function ioY(db){ // dBFS -> 0..1 (expanded above -20 dBFS, where calibration happens)
+  db = Math.max(-60, Math.min(0, db));
+  if(db < -40) return (db+60)/20*0.10;
+  if(db < -20) return 0.10 + (db+40)/20*0.25;
+  return 0.35 + (db+20)/20*0.65;
+}
+function ioBuild(n){
+  const ax = [0,-3,-6,-10,-14,-20,-30,-40,-60].map(d=>`<span style="bottom:${ioY(d)*100}%">${d}</span>`).join('');
+  let h = `<div><div class="tn" style="height:16px"></div><div class="axis">${ax}</div></div>`;
+  for(let t=1;t<=n;t++) h += `<div class="strip" id="io${t}"><div class="tn">${t}</div>
+    <div class="clips"><i class="co" title="Send clipped"></i><i class="ci" title="Return clipped"></i></div>
+    <div class="bars"><div class="vb o" title="Send"><div class="f"></div><div class="ref"></div><div class="pk"></div></div>
+    <div class="vb i" title="Return"><div class="f"></div><div class="ref"></div><div class="pk"></div></div></div>
+    <div class="rd"><div class="vr">–</div><div class="vs mute">–</div><div class="dl">&nbsp;</div></div></div>`;
+  $('#ioBridge').innerHTML = h; IO.built = n; IO.hold = {};
+  $$('#ioBridge .clips').forEach(c=>c.onclick=()=>api('/api/levels/reset_clip',{}));
+}
+function ioFmt(v){ return v==null||!isFinite(v)?'–':(v>=0?'+':'')+v.toFixed(Math.abs(v)<10?2:1); }
+function ioPeak(key, v, now){ // hold 1.5 s, then fall 20 dB/s
+  const h = IO.hold[key];
+  if(!h || v >= h.v - (now-h.t>1500 ? (now-h.t-1500)/1000*20 : 0)) { IO.hold[key]={v,t:now}; return v; }
+  return h.v - (now-h.t>1500 ? (now-h.t-1500)/1000*20 : 0);
+}
+function ioColor(db, ref){ return db > -3 ? 'var(--fail)' : db > ref + 6 ? 'var(--warn)' : null; }
+async function ioPoll(){
+  let r; try{ r = await (await fetch('/api/levels')).json(); }catch(e){ return; }
+  if(!r.tracks) return;
+  if(IO.built !== r.tracks.length) ioBuild(r.tracks.length);
+  const unit = $('#ioUnit').value, now = performance.now();
+  $('#ioMon').classList.toggle('p', r.monitor); $('#ioMon').textContent = r.monitor ? 'Stop monitoring' : 'Monitor inputs';
+  $('#ioTone').textContent = r.meter_gen ? 'Stop tone' : 'Send tone'; $('#ioTone').dataset.on = r.meter_gen ? '1' : '';
+  const sl = r.line_level_dbu;
+  $('#ioHint').innerHTML = (r.source ? `<b>${r.source}</b>. ` : '<b>Nothing is running.</b> Press Monitor inputs to watch the returns, Send tone to drive the machine, or run a test. ')
+    + `<span class="mute">Operating level ${r.operating_level} (${r.operating_flux} nWb/m) = ${sl>=0?'+':''}${sl} dBu line level = `
+    + `${(sl-r.out_dbu_at_0dbfs).toFixed(1)} dBFS out, ${(sl-r.in_dbu_at_0dbfs).toFixed(1)} dBFS in.</span>`;
+  const conv = (t, side) => { const rms = t[side+'_rms'];
+    if(unit==='dbfs') return rms; if(unit==='dbu') return rms + (side==='out'?r.out_dbu_at_0dbfs:r.in_dbu_at_0dbfs); return t[side+'_re_op']; };
+  const live = [];
+  r.tracks.forEach(t=>{
+    const el = $('#io'+t.track); if(!el) return;
+    const vb = el.querySelectorAll('.vb');
+    [['out',vb[0],r.out_active],['in',vb[1],r.in_active]].forEach(([side,b,act])=>{
+      const rms = act ? t[side+'_rms'] : -120, pk = act ? t[side+'_peak'] : -120, ref = t[side+'_ref_dbfs'];
+      const f = b.querySelector('.f'); f.style.height = (ioY(rms)*100)+'%';
+      f.style.background = ioColor(rms, ref) || '';
+      b.querySelector('.pk').style.bottom = `calc(${ioY(ioPeak(t.track+side, pk, now))*100}% - 1px)`;
+      b.querySelector('.ref').style.bottom = `calc(${ioY(ref)*100}% - 1px)`;
+    });
+    el.querySelector('.co').classList.toggle('on', t.out_clip); el.querySelector('.ci').classList.toggle('on', t.in_clip);
+    const inLive = r.in_active && t.in_rms > -60, outLive = r.out_active && t.out_rms > -60;
+    el.classList.toggle('idle', !inLive && !outLive);
+    el.querySelector('.vr').textContent = inLive ? ioFmt(conv(t,'in')) : '–';
+    el.querySelector('.vs').textContent = outLive ? ioFmt(conv(t,'out')) : '–';
+    const d = t.in_re_op - t.out_re_op, dl = el.querySelector('.dl');
+    if(inLive && outLive && t.out_re_op > -40){ dl.textContent = 'Δ'+ioFmt(d);
+      dl.style.color = Math.abs(d)<=0.25?'var(--pass)':Math.abs(d)<=0.75?'var(--warn)':'var(--fail)'; }
+    else { dl.innerHTML='&nbsp;'; dl.style.color=''; }
+    if(inLive && t.in_re_op > -40) live.push(t);
+  });
+  if(live.length){
+    const v = live.map(t=>t.in_re_op), mean = v.reduce((a,b)=>a+b,0)/v.length;
+    const hi = live.reduce((a,t)=>t.in_re_op>a.in_re_op?t:a), lo = live.reduce((a,t)=>t.in_re_op<a.in_re_op?t:a);
+    let h = `<span>Returns live: <b>${live.length}</b> of ${r.tracks.length}</span>
+      <span>Mean: <b>${ioFmt(mean)} dB</b> re operating level</span>
+      <span>Spread: <b>${(hi.in_re_op-lo.in_re_op).toFixed(2)} dB</b> (high T${hi.track} ${ioFmt(hi.in_re_op)}, low T${lo.track} ${ioFmt(lo.in_re_op)})</span>`;
+    if(r.dolby_level_db!=null) h += `<span>Dolby level: <b>${ioFmt(r.dolby_level_db)} dB</b></span>`;
+    $('#ioSum').innerHTML = h;
+  } else $('#ioSum').innerHTML = '';
+}
+function ioVisible(){ return $('#io').classList.contains('on') && document.visibilityState==='visible'; }
+setInterval(()=>{ if(ioVisible()) ioPoll(); }, 70);
+$('#ioMon').onclick = ()=>api('/api/monitor',{on: !$('#ioMon').classList.contains('p')}).then(ioPoll);
+$('#ioClip').onclick = ()=>api('/api/levels/reset_clip',{});
+$('#ioTone').onclick = async ()=>{
+  if($('#ioTone').dataset.on){ await api('/api/meter/stop',{}); }
+  else {
+    const tr = $('#ioTracks').value.trim();
+    await api('/api/meter/start',{preset:'free', freq:parseFloat($('#ioFreq').value)||1000, level:parseFloat($('#ioLevel').value)||0,
+      target:parseFloat($('#ioLevel').value)||0, tracks: tr ? parseRange(tr) : null});
+  }
+  ioPoll();
+};
 refresh(); setInterval(()=>{ if(document.visibilityState==='visible') refresh(); }, 1000);
 </script>
 </body>

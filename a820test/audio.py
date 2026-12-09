@@ -2,6 +2,7 @@
 `SimAudio` drives the simulated A820 so everything can be tried without hardware."""
 from __future__ import annotations
 
+import collections
 import threading
 import time
 
@@ -51,6 +52,77 @@ class Ring:
             return self.buf[idx].copy()
 
 
+class LevelTap:
+    """Per-channel send and return levels for the I/O meters.
+
+    Audio callbacks push every block they send (`out`) and receive (`in`). Each block
+    is reduced to a peak and a sum of squares and kept for a few seconds, so readers
+    can ask for RMS over a VU-like window and sample peak without touching audio.
+    """
+
+    KEEP_S = 3.0
+
+    def __init__(self, ch):
+        self.ch = ch
+        self.lock = threading.Lock()
+        self.blocks = {"out": collections.deque(), "in": collections.deque()}
+        self.clip = {"out": np.zeros(ch, bool), "in": np.zeros(ch, bool)}
+        self.source = None
+        self.last_t = {"out": 0.0, "in": 0.0}
+
+    def push(self, side, x, now=None):
+        x = np.asarray(x)
+        if x.ndim != 2 or not len(x):
+            return
+        now = time.monotonic() if now is None else now
+        a = np.abs(x)
+        pk = a.max(axis=0)
+        ss = np.einsum("ij,ij->j", x, x, dtype=np.float64)
+        n = x.shape[1]
+        if n < self.ch:
+            pk = np.pad(pk, (0, self.ch - n))
+            ss = np.pad(ss, (0, self.ch - n))
+        with self.lock:
+            b = self.blocks[side]
+            b.append((now, pk[: self.ch], ss[: self.ch], len(x)))
+            while b and now - b[0][0] > self.KEEP_S:
+                b.popleft()
+            self.clip[side] |= pk[: self.ch] >= 0.999
+            self.last_t[side] = now
+
+    def reset_clip(self):
+        with self.lock:
+            for k in self.clip:
+                self.clip[k][:] = False
+
+    def read(self, rms_window=0.3, peak_window=0.1, now=None):
+        """Per side: RMS (dB re full-scale sine) over rms_window, sample peak (dBFS) over
+        peak_window, clip latch, and whether the side has had any data recently."""
+        now = time.monotonic() if now is None else now
+        out = {}
+        with self.lock:
+            for side, b in self.blocks.items():
+                ss = np.zeros(self.ch)
+                n = 0
+                pk = np.zeros(self.ch)
+                for t, p, s, k in reversed(b):
+                    age = now - t
+                    if age > max(rms_window, peak_window):
+                        break
+                    if age <= rms_window:
+                        ss += s
+                        n += k
+                    if age <= peak_window:
+                        pk = np.maximum(pk, p)
+                active = now - self.last_t[side] < 0.5
+                rms = np.sqrt(ss / n) if n else np.zeros(self.ch)
+                out[side] = dict(active=active,
+                                 rms_dbfs=[round(float(v), 2) for v in 20 * np.log10(np.maximum(rms * np.sqrt(2), 1e-6))],
+                                 peak_dbfs=[round(float(v), 2) for v in 20 * np.log10(np.maximum(pk, 1e-6))],
+                                 clip=[bool(v) for v in self.clip[side]])
+        return out
+
+
 class ToneGen:
     """Continuous-phase sine for the live meter; amplitude per track in dBFS."""
 
@@ -78,10 +150,12 @@ class ToneGen:
 class RealAudio:
     name = "interface"
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, tap=None):
         self.cfg = cfg
+        self.tap = tap
         self._stream = None
         self._cap = None
+        self._mon = None
 
     @staticmethod
     def devices():
@@ -112,24 +186,74 @@ class RealAudio:
         return di["name"], do["name"]
 
     def playrec(self, signal, progress=None):
-        """Play signal [n, tracks] to the mapped outputs while recording the mapped inputs."""
+        """Play signal [n, tracks] to the mapped outputs while recording the mapped inputs.
+        Runs as a callback stream so the I/O meters can follow the test."""
         sd = _sd()
         self.check()
         fs = self.cfg["samplerate"]
-        rec = sd.playrec(signal, samplerate=fs, input_mapping=self.cfg["in_channels"],
-                         output_mapping=self.cfg["out_channels"], device=self._dev(), dtype="float32",
-                         blocking=False)
-        dur = len(signal) / fs
-        t0 = time.time()
-        while True:
-            st = sd.get_stream()
-            if not st.active:
-                break
-            if progress:
-                progress(min((time.time() - t0) / dur, 1.0))
-            time.sleep(0.2)
-        sd.wait()
-        return np.asarray(rec)
+        signal = np.ascontiguousarray(signal, dtype=np.float32)
+        total = len(signal)
+        n_in, n_out = max(self.cfg["in_channels"]), max(self.cfg["out_channels"])
+        iidx = [c - 1 for c in self.cfg["in_channels"]]
+        oidx = [c - 1 for c in self.cfg["out_channels"]]
+        rec = np.zeros((total, len(iidx)), dtype=np.float32)
+        pos = {"o": 0, "i": 0}
+        done = threading.Event()
+        tap = self.tap
+
+        def cb(indata, outdata, frames, t, status):
+            o = pos["o"]
+            k = max(0, min(frames, total - o))
+            outdata[:] = 0
+            if k:
+                outdata[:k, oidx] = signal[o:o + k]
+                if tap:
+                    tap.push("out", signal[o:o + k])
+            pos["o"] = o + frames
+            i = pos["i"]
+            k = max(0, min(frames, total - i))
+            x = indata[:, iidx]
+            if k:
+                rec[i:i + k] = x[:k]
+            if tap:
+                tap.push("in", x)
+            pos["i"] = i + frames
+            if pos["i"] >= total:
+                raise sd.CallbackStop
+
+        st = sd.Stream(device=self._dev(), channels=(n_in, n_out), samplerate=fs, dtype="float32",
+                       callback=cb, finished_callback=done.set, blocksize=self.cfg.get("blocksize") or 0)
+        with st:
+            while not done.wait(0.2):
+                if progress:
+                    progress(min(pos["i"] / total, 1.0))
+        if progress:
+            progress(1.0)
+        return rec
+
+    # ----- input-only monitoring for the I/O meters (no generator)
+    def monitor_start(self):
+        sd = _sd()
+        din = self.cfg["device_in"]
+        n_in = max(self.cfg["in_channels"])
+        di = sd.query_devices(din, "input")
+        if di["max_input_channels"] < n_in:
+            raise RuntimeError(f"Input device '{di['name']}' has {di['max_input_channels']} inputs, routing needs {n_in}.")
+        idx = [c - 1 for c in self.cfg["in_channels"]]
+        tap = self.tap
+
+        def cb(indata, frames, t, status):
+            if tap:
+                tap.push("in", indata[:, idx])
+        self._mon = sd.InputStream(device=din, channels=n_in, samplerate=self.cfg["samplerate"],
+                                   dtype="float32", callback=cb, blocksize=self.cfg.get("blocksize") or 0)
+        self._mon.start()
+
+    def monitor_stop(self):
+        if self._mon:
+            self._mon.stop()
+            self._mon.close()
+            self._mon = None
 
     # ----- capture (tape playback / reference tape): record until stop()
     def capture_start(self, max_seconds=1800):
@@ -142,10 +266,15 @@ class RealAudio:
         self._cap_n = 0
         self._cap_max = int(max_seconds * fs)
 
+        tap = self.tap
+
         def cb(indata, frames, t, status):
+            x = indata[:, idx]
             if self._cap_n < self._cap_max:
-                self._chunks.append(indata[:, idx].copy())
+                self._chunks.append(x.copy())
                 self._cap_n += frames
+            if tap:
+                tap.push("in", x)
         self._cap = sd.InputStream(device=self.cfg["device_in"], channels=n_in, samplerate=fs,
                                    dtype="float32", callback=cb)
         self._cap.start()
@@ -172,10 +301,17 @@ class RealAudio:
         oidx = [c - 1 for c in self.cfg["out_channels"]]
         n_tr = self.cfg["tracks"]
 
+        tap = self.tap
+
         def cb(indata, outdata, frames, t, status):
             outdata[:] = 0
-            outdata[:, oidx] = gen.block(frames, fs, n_tr)
-            ring.push(indata[:, iidx])
+            blk = gen.block(frames, fs, n_tr)
+            outdata[:, oidx] = blk
+            x = indata[:, iidx]
+            ring.push(x)
+            if tap:
+                tap.push("out", blk)
+                tap.push("in", x)
         self._stream = sd.Stream(device=self._dev(), channels=(n_in, n_out), samplerate=fs,
                                  dtype="float32", callback=cb, blocksize=self.cfg.get("blocksize") or 0)
         self._stream.start()
@@ -191,9 +327,12 @@ class SimAudio:
     """Same interface as RealAudio, backed by the simulated machine."""
     name = "simulator"
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, tap=None):
         from .sim import SimA820
         self.cfg = cfg
+        self.tap = tap
+        self._mon_stop = threading.Event()
+        self._mon = None
         self.m = SimA820(cfg)
         self._thread = None
         self._stop = threading.Event()
@@ -235,6 +374,8 @@ class SimAudio:
         self._stop.clear()
         base = 10 ** ((self.cfg["line_level_dbu"] - self.cfg["out_dbu_at_0dbfs"]) / 20)
 
+        n_tr = self.cfg["tracks"]
+
         def run():
             t = 0.0
             nxt = time.time()
@@ -247,7 +388,11 @@ class SimAudio:
                                 tracks=[i for i, v in enumerate(gen.amps) if v > 0])
                 elif self.mrl_tone:
                     tone = dict(self.mrl_tone)
-                ring.push(self.m.live_block(fs, n, t, tone, mrl=tone is not None and not gen.freq))
+                x = self.m.live_block(fs, n, t, tone, mrl=tone is not None and not gen.freq)
+                ring.push(x)
+                if self.tap:
+                    self.tap.push("out", gen.block(n, fs, n_tr))
+                    self.tap.push("in", x)
                 t += n / fs
                 nxt += n / fs
                 time.sleep(max(0, nxt - time.time()))
@@ -256,6 +401,32 @@ class SimAudio:
 
     mrl_tone = None
 
+    def monitor_start(self):
+        """Input-only monitoring: the simulated machine plays a reference-tape tone if one is set, else hiss."""
+        fs = self.cfg["samplerate"]
+        n = 2048
+        self._mon_stop.clear()
+
+        def run():
+            t = 0.0
+            nxt = time.time()
+            while not self._mon_stop.is_set():
+                tone = dict(self.mrl_tone) if self.mrl_tone else None
+                x = self.m.live_block(fs, n, t, tone, mrl=tone is not None)
+                if self.tap:
+                    self.tap.push("in", x)
+                t += n / fs
+                nxt += n / fs
+                time.sleep(max(0, nxt - time.time()))
+        self._mon = threading.Thread(target=run, daemon=True)
+        self._mon.start()
+
+    def monitor_stop(self):
+        self._mon_stop.set()
+        if self._mon:
+            self._mon.join(timeout=1)
+            self._mon = None
+
     def stream_stop(self):
         self._stop.set()
         if self._thread:
@@ -263,5 +434,5 @@ class SimAudio:
             self._thread = None
 
 
-def backend(cfg):
-    return SimAudio(cfg) if cfg.get("simulate") else RealAudio(cfg)
+def backend(cfg, tap=None):
+    return SimAudio(cfg, tap) if cfg.get("simulate") else RealAudio(cfg, tap)
