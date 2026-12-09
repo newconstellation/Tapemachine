@@ -550,7 +550,7 @@ $('#ioTone').onclick = async ()=>{
   ioPoll();
 };
 // ---------------- device picker
-const PROFILE_FOR = [[/orion/i,'Antelope Orion 32HD'],[/uln|metric ?halo|mio/i,'Metric Halo ULN']];
+const PROFILE_FOR = [[/orion/i,'Antelope Orion 32HD'],[/uln|metric ?halo|mio|mhlink/i,'Metric Halo ULN']];
 function escH(t){ return String(t).replace(/[&<>"]/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
 function devName(v){ // older settings stored an index
   if(typeof v === 'number'){ const d = S.devices.find(d=>d.index===v); return d ? d.name : ''; }
