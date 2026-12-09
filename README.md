@@ -22,6 +22,7 @@ Example reports, made with the built-in simulated machine (which has deliberate 
 | **Record-to-sync crosstalk** | Odd tracks recording, even tracks in SYNC | Leak into the sync outputs (spec ≥20 dB at 1 kHz, ≥10 dB at 10 kHz). |
 | **Interface loopback** | No machine; outputs patched to inputs | Per-channel input trims so all 24 channels read the same. |
 | **INPUT mode** | ALL INPUT | Line in to line out per track, which separates cabling and interface from the tape path. |
+| **I/O meters** | Anything: a test, the live meter, a tone, or just monitoring | Send and return meters for all 24 tracks side by side, so you can watch what goes to the machine and what comes back in real time. See below. |
 | **Live meter** | Adjusting trimmers | All 24 tracks at once against the target for each manual step: line amps, repro level, repro/record azimuth (timing slope across the head), bias (peak hold and overbias drop for your tape and speed), record level, record treble, repro bass in record mode, sync level. |
 
 Each report lists findings in plain language with the manual section to use
@@ -41,6 +42,21 @@ reference tape, then record azimuth, bias, record level, record treble).
 * **Calibration**: set the profile's 0 dBFS figures, run the loopback (stores per-channel
   input trims), and optionally read one output with an AC millivoltmeter while the app
   plays 1 kHz at line level. The app corrects the output figure from your reading.
+
+## I/O meters
+
+![I/O meters, 1 kHz at operating level on the simulator](docs/io-meters.png)
+
+A meter bridge with two bars per track: **S** (send, interface output to the A820 line in) and **R** (return, A820
+line out to the interface input). Bars are RMS over 300 ms on a dBFS scale, with a peak-hold line, a mark at
+operating level for each side, and a clip latch. Under each track: the return, the send, and **Δ = return − send**,
+the gain through the machine (green within ±0.25 dB, amber to ±0.75 dB). The readout can be dB re operating level,
+dBFS or dBu. Above the bridge: how many returns are live, their mean and spread, and the highest and lowest track.
+
+The meters follow whatever is using the interface: the record/repro and loopback tests (so you can watch the 85 s
+sequence go through), tape captures, and the live meter. With nothing running, **Monitor inputs** watches the
+returns only (reference tape, or a DAW playing into the machine), and **Send tone** puts a tone on all tracks or a
+list such as `1-8,17`. Send meters show what this app sends; another program's output shows up only in the returns.
 
 ## Dolby SR / noise reduction
 
