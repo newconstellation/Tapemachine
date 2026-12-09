@@ -158,8 +158,13 @@ class RealAudio:
         self._mon = None
 
     @staticmethod
-    def devices():
+    def devices(rescan=False):
         sd = _sd()
+        if rescan:
+            # PortAudio only lists the devices present when it started; restart it to see a
+            # ULN or Orion that was plugged in or switched on later. No stream may be open.
+            sd._terminate()
+            sd._initialize()
         out = []
         for i, d in enumerate(sd.query_devices()):
             out.append(dict(index=i, name=d["name"], inputs=d["max_input_channels"],
@@ -167,8 +172,28 @@ class RealAudio:
                             hostapi=sd.query_hostapis(d["hostapi"])["name"]))
         return out
 
+    @staticmethod
+    def resolve(dev, kind):
+        """Settings store a device by name, because Core Audio's numbering changes when devices
+        come and go. Returns the current PortAudio index (None = system default)."""
+        if dev is None or dev == "":
+            return None
+        if isinstance(dev, int):
+            return dev
+        sd = _sd()
+        key = "max_input_channels" if kind == "input" else "max_output_channels"
+        devs = list(enumerate(sd.query_devices()))
+        for i, d in devs:
+            if d["name"] == dev and d[key] > 0:
+                return i
+        for i, d in devs:
+            if dev.lower() in d["name"].lower() and d[key] > 0:
+                return i
+        raise RuntimeError(f"The {kind} device '{dev}' is not connected. Switch it on, press Rescan on the "
+                           f"I/O meters page, or pick another device.")
+
     def _dev(self):
-        return (self.cfg["device_in"], self.cfg["device_out"])
+        return (self.resolve(self.cfg["device_in"], "input"), self.resolve(self.cfg["device_out"], "output"))
 
     def check(self):
         sd = _sd()
@@ -234,7 +259,7 @@ class RealAudio:
     # ----- input-only monitoring for the I/O meters (no generator)
     def monitor_start(self):
         sd = _sd()
-        din = self.cfg["device_in"]
+        din = self.resolve(self.cfg["device_in"], "input")
         n_in = max(self.cfg["in_channels"])
         di = sd.query_devices(din, "input")
         if di["max_input_channels"] < n_in:
@@ -275,7 +300,7 @@ class RealAudio:
                 self._cap_n += frames
             if tap:
                 tap.push("in", x)
-        self._cap = sd.InputStream(device=self.cfg["device_in"], channels=n_in, samplerate=fs,
+        self._cap = sd.InputStream(device=self.resolve(self.cfg["device_in"], "input"), channels=n_in, samplerate=fs,
                                    dtype="float32", callback=cb)
         self._cap.start()
 
@@ -339,7 +364,7 @@ class SimAudio:
         self.capture_source = None  # set to a callable returning the "tape" signal
 
     @staticmethod
-    def devices():
+    def devices(rescan=False):
         return [dict(index=0, name="Simulated A820 (24 tracks)", inputs=24, outputs=24, samplerate=48000,
                      hostapi="simulator")]
 

@@ -78,3 +78,21 @@ def test_real_playrec_maps_channels_and_feeds_tap(monkeypatch):
     assert np.allclose(rec[256:], sig[:-256])
     r = tap.read()
     assert r["out"]["active"] and r["in"]["active"]
+
+
+def test_device_saved_by_name_survives_renumbering(monkeypatch):
+    devs = [dict(name="MacBook Pro Speakers", max_input_channels=0, max_output_channels=2),
+            dict(name="ULN-8", max_input_channels=24, max_output_channels=24)]
+    sd = types.SimpleNamespace(query_devices=lambda: list(devs))
+    monkeypatch.setattr(audio, "_sd", lambda: sd)
+    R = audio.RealAudio
+    assert R.resolve("ULN-8", "input") == 1
+    devs.insert(0, dict(name="Orion32HD", max_input_channels=32, max_output_channels=32))
+    assert R.resolve("ULN-8", "output") == 2
+    assert R.resolve("orion", "input") == 0
+    assert R.resolve(None, "input") is None
+    try:
+        R.resolve("MacBook Pro Speakers", "input")  # no inputs
+        assert False
+    except RuntimeError as exc:
+        assert "not connected" in str(exc)

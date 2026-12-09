@@ -47,6 +47,12 @@ reference tape, then record azimuth, bias, record level, record treble).
 
 ![I/O meters, 1 kHz at operating level on the simulator](docs/io-meters.png)
 
+**Audio interface** at the top picks the device for both inputs and outputs (Settings has separate input and
+output pickers). The app remembers the device by name, so it still finds it when macOS renumbers devices. Press
+**Rescan** if the ULN or Orion was switched on after the app started. The status next to it says whether the device
+is connected and has enough channels for the 24-track routing. Picking a ULN or Orion also switches to that
+interface's level settings (0 dBFS figures and trims).
+
 A meter bridge with two bars per track: **S** (send, interface output to the A820 line in) and **R** (return, A820
 line out to the interface input). Bars are RMS over 300 ms on a dBFS scale, with a peak-hold line, a mark at
 operating level for each side, and a clip latch. Under each track: the return, the send, and **Δ = return − send**,
